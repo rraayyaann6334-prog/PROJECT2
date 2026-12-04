@@ -5,7 +5,13 @@ const nextConfig: NextConfig = {
     "/*": ["./prisma/template.db"],
   },
   outputFileTracingExcludes: {
-    "/*": ["./data/datasets/**/*", "./data/backups/**/*", "./data/*.db*"],
+    "/*": [
+      "./data/datasets/**/*",
+      "./data/automl/**/*",
+      "./data/backups/**/*",
+      "./data/*.db*",
+      "./.venv/**/*",
+    ],
   },
   turbopack: {
     rules: {

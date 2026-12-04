@@ -1,0 +1,5 @@
+# Optional heavyweight AutoML / Deep Learning / Time-Series backends
+# Installed with graceful fallback if unsupported on host Python/OS
+tensorflow>=2.15
+autogluon.tabular>=1.0
+prophet>=1.1

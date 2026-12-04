@@ -349,14 +349,14 @@ export default function ProjectOverviewPage() {
           className="bg-white border border-neutral-200 rounded-2xl p-5 shadow-[0_8px_24px_-14px_rgba(0,0,0,0.08)] hover:border-[#0A0A0A] hover:-translate-y-0.5 transition-all"
         >
           <div className="flex items-center justify-between text-[11px] font-mono font-medium text-neutral-500">
-            <span>ML LAB</span>
+            <span>AUTOML STUDIO</span>
             <BrainCircuit className="w-4 h-4 text-[#0A0A0A]" />
           </div>
           <div className="text-2xl font-extrabold text-[#0A0A0A] mt-2">
             {project.mlModels?.length || 0}
           </div>
           <div className="text-[11px] font-mono text-neutral-500 mt-1 flex items-center gap-1">
-            <span>CART, Forest, ROC-AUC</span>
+            <span>Recommendations, SHAP, Optuna</span>
             <ArrowRight className="w-3 h-3 text-[#0A0A0A]" />
           </div>
         </Link>

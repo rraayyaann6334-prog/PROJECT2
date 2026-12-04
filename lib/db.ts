@@ -205,6 +205,68 @@ const SCHEMA_DDL_STATEMENTS: string[] = [
     CONSTRAINT "AiMessage_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "AiConversation" ("id") ON DELETE CASCADE ON UPDATE CASCADE
   )`,
   `CREATE INDEX IF NOT EXISTS "AiMessage_conversationId_idx" ON "AiMessage"("conversationId")`,
+  `CREATE TABLE IF NOT EXISTS "AutoMlJob" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "projectId" TEXT NOT NULL,
+    "datasetId" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'queued',
+    "progressPct" INTEGER NOT NULL DEFAULT 0,
+    "currentStage" TEXT NOT NULL DEFAULT 'Queued',
+    "researchObjective" TEXT NOT NULL DEFAULT '',
+    "taskType" TEXT NOT NULL DEFAULT '',
+    "targetColumn" TEXT,
+    "primaryMetric" TEXT NOT NULL DEFAULT '',
+    "datasetProfileJson" TEXT NOT NULL DEFAULT '{}',
+    "taskDetectionJson" TEXT NOT NULL DEFAULT '{}',
+    "recommendationJson" TEXT NOT NULL DEFAULT '{}',
+    "preprocessingPlanJson" TEXT NOT NULL DEFAULT '{}',
+    "resultsJson" TEXT NOT NULL DEFAULT '{}',
+    "configJson" TEXT NOT NULL DEFAULT '{}',
+    "recommendedModelId" TEXT,
+    "errorMessage" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "completedAt" DATETIME,
+    CONSTRAINT "AutoMlJob_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "Project" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "AutoMlJob_datasetId_fkey" FOREIGN KEY ("datasetId") REFERENCES "Dataset" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS "AutoMlJob_projectId_idx" ON "AutoMlJob"("projectId")`,
+  `CREATE INDEX IF NOT EXISTS "AutoMlJob_datasetId_idx" ON "AutoMlJob"("datasetId")`,
+  `CREATE TABLE IF NOT EXISTS "AutoMlModelArtifact" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "jobId" TEXT,
+    "projectId" TEXT NOT NULL,
+    "datasetId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "taskType" TEXT NOT NULL,
+    "algorithm" TEXT NOT NULL,
+    "algorithmLabel" TEXT NOT NULL,
+    "version" INTEGER NOT NULL DEFAULT 1,
+    "primaryMetric" TEXT NOT NULL,
+    "validationScore" REAL,
+    "testScore" REAL,
+    "cvMean" REAL,
+    "cvStd" REAL,
+    "cvScoresJson" TEXT NOT NULL DEFAULT '[]',
+    "metricsJson" TEXT NOT NULL DEFAULT '{}',
+    "hyperparametersJson" TEXT NOT NULL DEFAULT '{}',
+    "featureImportanceJson" TEXT NOT NULL DEFAULT '[]',
+    "explainabilityJson" TEXT NOT NULL DEFAULT '{}',
+    "chartsDataJson" TEXT NOT NULL DEFAULT '{}',
+    "preprocessingJson" TEXT NOT NULL DEFAULT '{}',
+    "limitationsJson" TEXT NOT NULL DEFAULT '[]',
+    "trainingDurationMs" INTEGER NOT NULL DEFAULT 0,
+    "artifactFilePath" TEXT,
+    "isRecommended" BOOLEAN NOT NULL DEFAULT false,
+    "savedToWorkspace" BOOLEAN NOT NULL DEFAULT false,
+    "mlModelId" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "AutoMlModelArtifact_jobId_fkey" FOREIGN KEY ("jobId") REFERENCES "AutoMlJob" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "AutoMlModelArtifact_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "Project" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "AutoMlModelArtifact_datasetId_fkey" FOREIGN KEY ("datasetId") REFERENCES "Dataset" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS "AutoMlModelArtifact_projectId_idx" ON "AutoMlModelArtifact"("projectId")`,
+  `CREATE INDEX IF NOT EXISTS "AutoMlModelArtifact_jobId_idx" ON "AutoMlModelArtifact"("jobId")`,
 ];
 
 /**
@@ -275,10 +337,10 @@ export async function ensureDatabaseSchemaReady(): Promise<void> {
     schemaReadyPromise = (async () => {
       try {
         const rows = (await prisma.$queryRawUnsafe(
-          `SELECT name FROM sqlite_master WHERE type='table' AND name IN ('Project','ProjectAuthor','AiConversation','AiMessage','Document','DocumentChunk','ScientificFigure')`
+          `SELECT name FROM sqlite_master WHERE type='table' AND name IN ('Project','ProjectAuthor','AiConversation','AiMessage','Document','DocumentChunk','ScientificFigure','AutoMlJob','AutoMlModelArtifact')`
         )) as { name: string }[];
 
-        if (Array.isArray(rows) && rows.length >= 7) {
+        if (Array.isArray(rows) && rows.length >= 9) {
           return;
         }
       } catch {

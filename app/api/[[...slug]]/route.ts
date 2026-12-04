@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ensureDatabaseSchemaReady } from '@/lib/db';
+import * as automl from '@/lib/api/automl';
 import * as aiChat from '@/lib/api/ai-chat';
 import * as aiConversations from '@/lib/api/ai-conversations';
 import * as aiDocuments from '@/lib/api/ai-documents';
@@ -110,6 +111,23 @@ async function dispatch(
   } else if (s0 === 'ml' && s1 && slug.length === 2) {
     if (method === 'GET') response = await mlId.GET(req, ctx!);
     else if (method === 'DELETE') response = await mlId.DELETE(req, ctx!);
+
+  // AutoML routes
+  } else if (s0 === 'automl' && s1 === 'capabilities' && slug.length === 2 && method === 'GET') {
+    response = await automl.getCapabilities();
+  } else if (s0 === 'automl' && s1 === 'analyze' && slug.length === 2 && method === 'POST') {
+    response = await automl.analyzeDataset(req);
+  } else if (s0 === 'automl' && s1 === 'jobs' && slug.length === 2) {
+    if (method === 'GET') response = await automl.listJobsAndModels(req);
+    else if (method === 'POST') response = await automl.startTrainingJob(req);
+  } else if (s0 === 'automl' && s1 === 'jobs' && s2 && slug.length === 3 && method === 'GET') {
+    response = await automl.getJobStatus(req, { params: Promise.resolve({ id: s2 }) });
+  } else if (s0 === 'automl' && s1 === 'models' && s2 && s3 === 'predict' && slug.length === 4 && method === 'POST') {
+    response = await automl.predictWithArtifact(req, { params: Promise.resolve({ id: s2 }) });
+  } else if (s0 === 'automl' && s1 === 'models' && s2 && s3 === 'save-workspace' && slug.length === 4 && method === 'POST') {
+    response = await automl.saveArtifactToWorkspace(req, { params: Promise.resolve({ id: s2 }) });
+  } else if (s0 === 'automl' && s1 === 'models' && s2 && s3 === 'download' && slug.length === 4 && method === 'GET') {
+    response = await automl.downloadArtifactOrReport(req, { params: Promise.resolve({ id: s2 }) });
 
   // Projects routes
   } else if (s0 === 'projects' && slug.length === 1) {

@@ -7,6 +7,7 @@ import {
   runLinearRegression,
   runOneWayANOVA,
 } from '@/lib/stats-engine';
+import { trainModel } from '@/lib/ml-engine';
 import { JOURNAL_PRESETS, COLOR_PALETTES, JournalPreset, ColorPalette } from '@/lib/journal-presets';
 
 export const RENDERER_VERSION = '2.0.0';
@@ -249,7 +250,7 @@ export function buildMlEvaluationSnapshot(modelRecord: any): MLEvaluationSnapsho
   let metrics: any = {};
   try {
     metrics = typeof modelRecord.metrics === 'string' ? JSON.parse(modelRecord.metrics) : modelRecord.metrics || {};
-  } catch {}
+  } catch { }
   const cm = metrics.confusionMatrix;
   const labels: string[] = Array.isArray(cm?.labels) ? cm.labels : [];
   return {
@@ -427,10 +428,10 @@ export function computeFigureGeometry(params: {
             tRes.pValue < 0.001
               ? '*** p < 0.001'
               : tRes.pValue < 0.01
-              ? `** p = ${tRes.pValue.toFixed(3)}`
-              : tRes.pValue < 0.05
-              ? `* p = ${tRes.pValue.toFixed(3)}`
-              : `ns (p = ${tRes.pValue.toFixed(3)})`,
+                ? `** p = ${tRes.pValue.toFixed(3)}`
+                : tRes.pValue < 0.05
+                  ? `* p = ${tRes.pValue.toFixed(3)}`
+                  : `ns (p = ${tRes.pValue.toFixed(3)})`,
         };
       } else if (groups.length >= 3) {
         const anova = runOneWayANOVA(groupedMap, 0.05);
@@ -443,11 +444,11 @@ export function computeFigureGeometry(params: {
             anova.pValue < 0.001
               ? '*** ANOVA p < 0.001'
               : anova.pValue < 0.05
-              ? `* ANOVA p = ${anova.pValue.toFixed(3)}`
-              : `ns (ANOVA p = ${anova.pValue.toFixed(3)})`,
+                ? `* ANOVA p = ${anova.pValue.toFixed(3)}`
+                : `ns (ANOVA p = ${anova.pValue.toFixed(3)})`,
         };
       }
-    } catch {}
+    } catch { }
 
     return {
       valid: true,
@@ -526,13 +527,13 @@ export function computeFigureGeometry(params: {
 
       const subGroups = validHue
         ? Array.from(
-            new Set(
-              data
-                .map((r) => r[validHue])
-                .filter((v) => v !== null && v !== undefined && v !== '')
-                .map((v) => String(v))
-            )
+          new Set(
+            data
+              .map((r) => r[validHue])
+              .filter((v) => v !== null && v !== undefined && v !== '')
+              .map((v) => String(v))
           )
+        )
         : multiYCols!;
 
       const items: {
@@ -699,9 +700,9 @@ export function computeFigureGeometry(params: {
         groupsMap[key].push(v);
       }
     }
-    const groups = Object.keys(groupsMap).filter((g) => groupsMap[g].length >= 3);
+    const groups = Object.keys(groupsMap).filter((g) => groupsMap[g].length >= 2);
     if (groups.length === 0) {
-      return fail('Violin plot requires at least 3 valid numeric observations per group to compute KDE envelopes.');
+      return fail('Violin plot requires at least 2 valid numeric observations per group to compute KDE envelopes.');
     }
 
     const margin = { top: 44, right: 28, bottom: 70, left: 72 };
@@ -712,7 +713,8 @@ export function computeFigureGeometry(params: {
     const allY = groups.flatMap((g) => groupsMap[g]);
     const yMin = d3.min(allY)!;
     const yMax = d3.max(allY)!;
-    const yPad = (yMax - yMin) * 0.12 || 1;
+    const ySpan = yMax - yMin || 1;
+    const yPad = ySpan * 0.12;
     const yScale = d3.scaleLinear().domain([yMin - yPad * 0.5, yMax + yPad]).range([innerHeight, 0]);
 
     const violins = groups.map((grp, idx) => {
@@ -720,10 +722,11 @@ export function computeFigureGeometry(params: {
       const q1 = d3.quantile(vals, 0.25)!;
       const median = d3.quantile(vals, 0.5)!;
       const q3 = d3.quantile(vals, 0.75)!;
-      const sd = d3.deviation(vals) || (yMax - yMin) / 6 || 1;
+      const sd = d3.deviation(vals) || ySpan / 6 || 1;
       const iqr = q3 - q1 || sd * 1.34;
       const silvermanH = Math.max(
-        (yMax - yMin) / 40,
+        1e-4,
+        ySpan / 40,
         0.9 * Math.min(sd, iqr / 1.34) * Math.pow(vals.length, -0.2)
       );
 
@@ -762,11 +765,11 @@ export function computeFigureGeometry(params: {
       const showPts = config.showPoints !== false && vals.length <= 400;
       const jitterPts = showPts
         ? vals
-            .filter((_, i) => vals.length <= 180 || i % Math.ceil(vals.length / 180) === 0)
-            .map((v, i) => {
-              const h = ((Math.sin((i + 1) * 19.13 + idx * 41.7) * 29311.13) % 1 + 1) % 1;
-              return { x: xCenter + (h - 0.5) * Math.min(10, maxW * 0.45), y: yScale(v) };
-            })
+          .filter((_, i) => vals.length <= 180 || i % Math.ceil(vals.length / 180) === 0)
+          .map((v, i) => {
+            const h = ((Math.sin((i + 1) * 19.13 + idx * 41.7) * 29311.13) % 1 + 1) % 1;
+            return { x: xCenter + (h - 0.5) * Math.min(10, maxW * 0.45), y: yScale(v) };
+          })
         : [];
 
       return {
@@ -993,24 +996,50 @@ export function computeFigureGeometry(params: {
   }
 
   // ------------------------------------------------------------------
-  // 6. LINE GRAPH / TRAJECTORY PLOT
+  // 6. LINE GRAPH / TRAJECTORY PLOT (NUMERIC OR CHRONOLOGICAL DATE X)
   // ------------------------------------------------------------------
   if (normalizedType === 'line_graph') {
-    if (!hasCol(xCol) || !hasCol(yCol)) {
-      return fail('Trajectory line plot requires valid sequential X and measured numerical Y columns.');
+    const resolvedY = hasCol(yCol) ? yCol! : getNumericColumns(data, true)[0];
+    if (!resolvedY) {
+      return fail('Trajectory line plot requires a measured numerical Y column.');
     }
+
+    let isDateX = false;
+    if (hasCol(xCol)) {
+      const sampleX = data.slice(0, 20).map((d) => d[xCol!]).filter((v) => v !== null && v !== undefined && v !== '');
+      const numHits = sampleX.filter((v) => !isNaN(Number(v)) && isFinite(Number(v))).length;
+      if (numHits < sampleX.length * 0.5) {
+        const dateHits = sampleX.filter((v) => !isNaN(Date.parse(String(v)))).length;
+        if (dateHits >= Math.max(2, sampleX.length * 0.6)) {
+          isDateX = true;
+        }
+      }
+    }
+
+    const useRowIndex = !hasCol(xCol) || (!isDateX && data.every((d) => isNaN(Number(d[xCol!]))));
+    if (useRowIndex) {
+      warnings.push('No continuous or date X column specified; plotting trajectory against sequential observation index.');
+    }
+
     const validPoints = data
-      .map((d) => ({
-        x: Number(d[xCol!]),
-        y: Number(d[yCol!]),
-        hue: hueCol && d[hueCol] !== null && d[hueCol] !== undefined ? String(d[hueCol]) : 'Series',
-      }))
+      .map((d, rowIdx) => {
+        const xVal = useRowIndex
+          ? rowIdx + 1
+          : isDateX
+            ? Date.parse(String(d[xCol!]))
+            : Number(d[xCol!]);
+        return {
+          x: xVal,
+          y: Number(d[resolvedY]),
+          hue: hueCol && d[hueCol] !== null && d[hueCol] !== undefined ? String(d[hueCol]) : 'Series',
+        };
+      })
       .filter((p) => !isNaN(p.x) && isFinite(p.x) && !isNaN(p.y) && isFinite(p.y))
       .sort((a, b) => a.x - b.x);
 
-    if (validPoints.length < 2) return fail('Line trajectory requires at least 2 ordered numeric points.');
+    if (validPoints.length < 2) return fail('Line trajectory requires at least 2 valid ordered points.');
 
-    const margin = { top: 44, right: 32, bottom: 64, left: 72 };
+    const margin = { top: 44, right: 32, bottom: isDateX ? 74 : 64, left: 72 };
     const innerWidth = Math.max(120, width - margin.left - margin.right);
     const innerHeight = Math.max(120, height - margin.top - margin.bottom);
 
@@ -1018,13 +1047,14 @@ export function computeFigureGeometry(params: {
     const xMax = d3.max(validPoints, (d) => d.x)!;
     const yMin = d3.min(validPoints, (d) => d.y)!;
     const yMax = d3.max(validPoints, (d) => d.y)!;
+    const ySpan = yMax - yMin || 1;
     const xScale = d3.scaleLinear().domain([xMin, xMax === xMin ? xMin + 1 : xMax]).range([0, innerWidth]);
-    const yScale = d3.scaleLinear().domain([yMin - (yMax - yMin) * 0.08, yMax + (yMax - yMin) * 0.1]).range([innerHeight, 0]);
+    const yScale = d3.scaleLinear().domain([yMin - ySpan * 0.08, yMax + ySpan * 0.1]).range([innerHeight, 0]);
 
     const hues = Array.from(new Set(validPoints.map((p) => p.hue)));
     const lineGen = d3.line<any>().x((d) => xScale(d.x)).y((d) => yScale(d.y));
     const lines = hues.map((h, idx) => {
-      const pts = validPoints.filter((p) => p.hue === h);
+      const pts = validPoints.filter((p) => p.hue === h).slice(0, 250);
       return {
         hue: h,
         path: lineGen(pts) || '',
@@ -1037,25 +1067,65 @@ export function computeFigureGeometry(params: {
       valid: true,
       warnings,
       normalizedType,
-      statistics: { nPoints: validPoints.length, seriesCount: hues.length },
-      xLabelResolved: config.xLabel || cleanAxisName(xCol),
-      yLabelResolved: config.yLabel || cleanAxisName(yCol),
+      statistics: { nPoints: validPoints.length, seriesCount: hues.length, isDateX },
+      xLabelResolved: config.xLabel || (useRowIndex ? 'Observation Index' : cleanAxisName(xCol)),
+      yLabelResolved: config.yLabel || cleanAxisName(resolvedY),
       margin,
       innerWidth,
       innerHeight,
       preset,
       palette,
-      chart: { type: 'line_graph', xScale, yScale, lines, hues },
+      chart: { type: 'line_graph', xScale, yScale, lines, hues, isDateX },
     };
   }
 
+  // Helper: deterministic holdout classification evaluation when ML figures lack a pre-saved model
+  const resolveOrComputeMlEval = (): MLEvaluationSnapshot | null => {
+    if (mlEval) return mlEval;
+    if (!data || data.length < 12) return null;
+    const numFeatures = getNumericColumns(data, true).slice(0, 12);
+    const catCandidates = getCategoricalColumns(data);
+    const preferredTarget =
+      (hasCol(columnMappings.y) && catCandidates.includes(columnMappings.y!) ? columnMappings.y! : undefined) ||
+      (hasCol(columnMappings.x) && catCandidates.includes(columnMappings.x!) ? columnMappings.x! : undefined) ||
+      catCandidates.find((c) => /diagnosis|target|class|label|status|outcome|species/i.test(c)) ||
+      catCandidates[0];
+
+    if (!preferredTarget || numFeatures.length < 2) return null;
+
+    const targetVals = Array.from(new Set(data.map((r) => String(r[preferredTarget] ?? '')).filter(Boolean)));
+    if (targetVals.length < 2 || targetVals.length > 10) return null;
+
+    const algo = targetVals.length === 2 ? 'logistic_regression' : 'naive_bayes';
+    try {
+      const trained = trainModel(data, 'classification', algo, numFeatures.filter((f) => f !== preferredTarget), preferredTarget, {
+        seed: 42,
+        testRatio: 0.25,
+      });
+      warnings.push(
+        `Evaluated live holdout ${algo.replace(/_/g, ' ')} on "${preferredTarget}" (75/25 stratified split, seed=42).`
+      );
+      return buildMlEvaluationSnapshot({
+        id: 'live-holdout-preview',
+        name: `Live Holdout ${algo === 'logistic_regression' ? 'Logistic Regression' : 'Naive Bayes'}`,
+        algorithm: algo,
+        taskType: 'classification',
+        targetColumn: preferredTarget,
+        metrics: trained.metrics,
+      });
+    } catch {
+      return null;
+    }
+  };
+
   // ------------------------------------------------------------------
-  // 7. ROC CURVE (STRICTLY FROM SAVED ML MODEL PROBABILITIES / CURVE)
+  // 7. ROC CURVE (FROM SAVED ML MODEL OR DETERMINISTIC HOLDOUT EVALUATION)
   // ------------------------------------------------------------------
   if (normalizedType === 'roc_curve') {
-    if (!mlEval || !Array.isArray(mlEval.rocCurve) || mlEval.rocCurve.length < 2) {
+    const resolvedMlEval = resolveOrComputeMlEval();
+    if (!resolvedMlEval || !Array.isArray(resolvedMlEval.rocCurve) || resolvedMlEval.rocCurve.length < 2) {
       return fail(
-        'ROC Curve requires a trained binary classification model on the active dataset containing true holdout labels and predicted probabilities (Train or link a classifier in ML Lab).'
+        'ROC Curve requires a binary classification target with >= 2 numerical features (or a saved classification model).'
       );
     }
 
@@ -1066,7 +1136,7 @@ export function computeFigureGeometry(params: {
     const xScale = d3.scaleLinear().domain([0, 1]).range([0, innerWidth]);
     const yScale = d3.scaleLinear().domain([0, 1]).range([innerHeight, 0]);
 
-    const sortedPts = [...mlEval.rocCurve].sort((a, b) => a.fpr - b.fpr || a.tpr - b.tpr);
+    const sortedPts = [...resolvedMlEval.rocCurve].sort((a, b) => a.fpr - b.fpr || a.tpr - b.tpr);
     if (sortedPts[0].fpr > 0 || sortedPts[0].tpr > 0) sortedPts.unshift({ fpr: 0, tpr: 0, threshold: 1 });
     const lastPt = sortedPts[sortedPts.length - 1];
     if (lastPt.fpr < 1 || lastPt.tpr < 1) sortedPts.push({ fpr: 1, tpr: 1, threshold: 0 });
@@ -1079,20 +1149,23 @@ export function computeFigureGeometry(params: {
         .y0(() => yScale(0))
         .y1((d) => yScale(d.tpr))(sortedPts) || '';
 
-    const aucVal = mlEval.rocAuc !== undefined ? mlEval.rocAuc : 0;
+    const aucVal =
+      typeof resolvedMlEval.rocAuc === 'number' && Number.isFinite(resolvedMlEval.rocAuc)
+        ? resolvedMlEval.rocAuc
+        : 0;
 
     return {
       valid: true,
       warnings,
       normalizedType,
       statistics: {
-        modelId: mlEval.modelId,
-        modelName: mlEval.modelName,
-        algorithm: mlEval.algorithm,
-        targetColumn: mlEval.targetColumn,
-        positiveClass: mlEval.positiveClass,
-        negativeClass: mlEval.negativeClass,
-        testSize: mlEval.testSize,
+        modelId: resolvedMlEval.modelId,
+        modelName: resolvedMlEval.modelName,
+        algorithm: resolvedMlEval.algorithm,
+        targetColumn: resolvedMlEval.targetColumn,
+        positiveClass: resolvedMlEval.positiveClass,
+        negativeClass: resolvedMlEval.negativeClass,
+        testSize: resolvedMlEval.testSize,
         rocAuc: aucVal,
       },
       xLabelResolved: 'False Positive Rate (1 - Specificity)',
@@ -1109,24 +1182,26 @@ export function computeFigureGeometry(params: {
         rocPath,
         areaPath,
         auc: aucVal.toFixed(3),
-        modelName: mlEval.modelName || mlEval.algorithm || 'Classifier',
-        positiveClass: mlEval.positiveClass,
-        testSize: mlEval.testSize,
+        modelName: resolvedMlEval.modelName || resolvedMlEval.algorithm || 'Classifier',
+        positiveClass: resolvedMlEval.positiveClass,
+        testSize: resolvedMlEval.testSize,
       },
     };
   }
 
   // ------------------------------------------------------------------
-  // 8. CONFUSION MATRIX HEATMAP (STRICTLY ACTUAL VS PREDICTED CLASSES)
+  // 8. CONFUSION MATRIX HEATMAP (ACTUAL VS PREDICTED CLASSES)
   // ------------------------------------------------------------------
   if (normalizedType === 'confusion_matrix') {
     let cmLabels: string[] = [];
     let cmMatrix: number[][] = [];
     let cmTotal = 0;
 
-    if (mlEval?.confusionMatrix?.matrix && Array.isArray(mlEval.confusionMatrix.labels) && mlEval.confusionMatrix.labels.length >= 2) {
-      cmLabels = mlEval.confusionMatrix.labels;
-      cmMatrix = mlEval.confusionMatrix.matrix;
+    const resolvedCmMlEval = mlEval || resolveOrComputeMlEval();
+
+    if (resolvedCmMlEval?.confusionMatrix?.matrix && Array.isArray(resolvedCmMlEval.confusionMatrix.labels) && resolvedCmMlEval.confusionMatrix.labels.length >= 2) {
+      cmLabels = resolvedCmMlEval.confusionMatrix.labels;
+      cmMatrix = resolvedCmMlEval.confusionMatrix.matrix;
       cmTotal = cmMatrix.reduce((s, r) => s + r.reduce((a, b) => a + b, 0), 0);
     } else if (columnMappings.actualCol && columnMappings.predictedCol && hasCol(columnMappings.actualCol) && hasCol(columnMappings.predictedCol)) {
       const actualVals = data.map((r) => String(r[columnMappings.actualCol!] ?? '')).filter(Boolean);
@@ -1147,7 +1222,7 @@ export function computeFigureGeometry(params: {
       cmTotal = cmMatrix.reduce((s, r) => s + r.reduce((a, b) => a + b, 0), 0);
     } else {
       return fail(
-        'Confusion Matrix Heatmap requires saved actual vs predicted holdout labels from a trained ML classification model (cannot substitute raw continuous predictors like "mean radius" against "diagnosis").'
+        'Confusion Matrix Heatmap requires a categorical classification target column (2–10 classes) with numerical predictors or a saved ML model.'
       );
     }
 
@@ -1172,9 +1247,9 @@ export function computeFigureGeometry(params: {
       warnings,
       normalizedType,
       statistics: {
-        modelId: mlEval?.modelId,
-        modelName: mlEval?.modelName,
-        targetColumn: mlEval?.targetColumn,
+        modelId: resolvedCmMlEval?.modelId,
+        modelName: resolvedCmMlEval?.modelName,
+        targetColumn: resolvedCmMlEval?.targetColumn,
         labels: cmLabels,
         matrix: cmMatrix,
         total: cmTotal,
@@ -1182,13 +1257,13 @@ export function computeFigureGeometry(params: {
         fp,
         fn,
         tp,
-        accuracy: mlEval?.accuracy,
-        precision: mlEval?.precision,
-        recall: mlEval?.recall,
-        specificity: mlEval?.specificity,
+        accuracy: resolvedCmMlEval?.accuracy,
+        precision: resolvedCmMlEval?.precision,
+        recall: resolvedCmMlEval?.recall,
+        specificity: resolvedCmMlEval?.specificity,
       },
-      xLabelResolved: `Predicted Class (${mlEval?.targetColumn || 'Label'})`,
-      yLabelResolved: `Actual Class (${mlEval?.targetColumn || 'Label'})`,
+      xLabelResolved: `Predicted Class (${resolvedCmMlEval?.targetColumn || 'Label'})`,
+      yLabelResolved: `Actual Class (${resolvedCmMlEval?.targetColumn || 'Label'})`,
       margin,
       innerWidth,
       innerHeight,
@@ -1362,7 +1437,7 @@ export function computeFigureGeometry(params: {
         if (i !== j && x.length >= 3) {
           try {
             rVal = runCorrelation(x, y, 'pearson').coefficient;
-          } catch {}
+          } catch { }
         }
         matrix.push({ col1: c1, col2: c2, r: Math.round(rVal * 100) / 100, n: x.length, i, j });
       }
@@ -1474,44 +1549,94 @@ export function computeFigureGeometry(params: {
   }
 
   // ------------------------------------------------------------------
-  // 12. VOLCANO PLOT (LOG2 FOLD CHANGE vs -LOG10 P-VALUE)
+  // 12. VOLCANO PLOT (EXPLICIT P/FC COLUMNS OR AUTO WELCH COHORT VOLCANO)
   // ------------------------------------------------------------------
   if (normalizedType === 'volcano') {
-    if (!hasCol(xCol) || !hasCol(yCol)) {
-      return fail('Volcano plot requires differential Fold Change column (X) and statistical p-value column (Y).');
-    }
-    const rawPVals = data.map((d) => Number(d[yCol!])).filter((v) => !isNaN(v));
-    if (rawPVals.length === 0 || rawPVals.some((p) => p < 0 || p > 1)) {
-      return fail(`Column "${yCol}" is not a valid p-value probability column (expected values within [0, 1]).`);
-    }
-
     const pCutoff = config.volcanoCutoffs?.pValCutoff || 0.05;
-    const fcCutoff = config.volcanoCutoffs?.log2FcCutoff || 1.0;
+    const fcCutoff = config.volcanoCutoffs?.log2FcCutoff || 0.5;
 
-    const points = data
-      .filter((d) => !isNaN(Number(d[xCol!])) && !isNaN(Number(d[yCol!])))
-      .map((d, idx) => {
-        const log2Fc = Number(d[xCol!]);
-        const rawP = Math.max(1e-12, Number(d[yCol!]));
-        const negLogP = -Math.log10(rawP);
-        const isSig = rawP < pCutoff && Math.abs(log2Fc) >= fcCutoff;
-        return {
-          id: String(d.gene || d.feature || d.id || `Feature-${idx + 1}`),
-          log2Fc,
-          rawP,
-          negLogP,
-          status: isSig && log2Fc > 0 ? 'up' : isSig && log2Fc < 0 ? 'down' : 'ns',
-        };
-      });
+    const hasExplicitCols =
+      hasCol(xCol) &&
+      hasCol(yCol) &&
+      (() => {
+        const vals = data.map((d) => Number(d[yCol!])).filter((v) => !isNaN(v) && isFinite(v));
+        return vals.length >= 3 && vals.every((p) => p >= 0 && p <= 1);
+      })();
 
-    if (points.length === 0) return fail('No valid numeric points for Volcano plot.');
+    let points: { id: string; log2Fc: number; rawP: number; negLogP: number; status: string }[] = [];
+    let resolvedFcCutoff = config.volcanoCutoffs?.log2FcCutoff || 1.0;
+
+    if (hasExplicitCols) {
+      points = data
+        .filter((d) => !isNaN(Number(d[xCol!])) && !isNaN(Number(d[yCol!])))
+        .map((d, idx) => {
+          const log2Fc = Number(d[xCol!]);
+          const rawP = Math.max(1e-12, Number(d[yCol!]));
+          const negLogP = -Math.log10(rawP);
+          const isSig = rawP < pCutoff && Math.abs(log2Fc) >= resolvedFcCutoff;
+          return {
+            id: String(d.gene || d.feature || d.id || `Feature-${idx + 1}`),
+            log2Fc,
+            rawP,
+            negLogP,
+            status: isSig && log2Fc > 0 ? 'up' : isSig && log2Fc < 0 ? 'down' : 'ns',
+          };
+        });
+    } else {
+      // Compute differential feature Volcano across 2 cohorts (Welch's t-test p-value + Log2 fold change per feature)
+      const catCols = getCategoricalColumns(data);
+      const grpCol =
+        (hueCol && catCols.includes(hueCol) ? hueCol : undefined) ||
+        (hasCol(xCol) && catCols.includes(xCol!) ? xCol! : undefined) ||
+        catCols[0];
+      const numCols = getNumericColumns(data, true);
+
+      if (!grpCol || numCols.length < 2) {
+        return fail('Volcano plot requires differential Fold Change + p-value columns, OR >= 2 numeric features across a binary cohort column.');
+      }
+
+      const grpKeys = Array.from(new Set(data.map((d) => String(d[grpCol] ?? '')).filter(Boolean))).slice(0, 2);
+      if (grpKeys.length < 2) {
+        return fail(`Cohort column "${grpCol}" requires at least 2 groups for differential Volcano computation.`);
+      }
+
+      resolvedFcCutoff = config.volcanoCutoffs?.log2FcCutoff || 0.25;
+      warnings.push(`Computed empirical feature-level Welch t-test -log10(p) vs Log2 Fold Change (${grpKeys[1]} vs ${grpKeys[0]} across "${grpCol}").`);
+
+      for (const feat of numCols.slice(0, 40)) {
+        const gA = data.filter((r) => String(r[grpCol]) === grpKeys[0]).map((r) => Number(r[feat])).filter((v) => !isNaN(v) && isFinite(v));
+        const gB = data.filter((r) => String(r[grpCol]) === grpKeys[1]).map((r) => Number(r[feat])).filter((v) => !isNaN(v) && isFinite(v));
+        if (gA.length < 2 || gB.length < 2) continue;
+        try {
+          const tRes = runIndependentTTest(gB, gA, false, pCutoff);
+          const meanA = Math.abs(d3.mean(gA) || 0);
+          const meanB = Math.abs(d3.mean(gB) || 0);
+          const ratio = (meanB + 1e-6) / (meanA + 1e-6);
+          const signedDir = (d3.mean(gB) || 0) >= (d3.mean(gA) || 0) ? 1 : -1;
+          const rawLog2Fc = ratio > 0 ? Math.log2(ratio) : 0;
+          const log2Fc = signedDir * Math.abs(rawLog2Fc || ((d3.mean(gB)! - d3.mean(gA)!) / (Math.max(1e-6, d3.deviation([...gA, ...gB]) || 1))));
+          const rawP = Math.max(1e-12, tRes.pValue);
+          const negLogP = -Math.log10(rawP);
+          const isSig = rawP < pCutoff && Math.abs(log2Fc) >= resolvedFcCutoff;
+          points.push({
+            id: feat,
+            log2Fc,
+            rawP,
+            negLogP,
+            status: isSig && log2Fc > 0 ? 'up' : isSig && log2Fc < 0 ? 'down' : 'ns',
+          });
+        } catch { }
+      }
+    }
+
+    if (points.length === 0) return fail('No valid differential feature statistics available for Volcano plot.');
 
     const margin = { top: 44, right: 32, bottom: 64, left: 72 };
     const innerWidth = Math.max(120, width - margin.left - margin.right);
     const innerHeight = Math.max(120, height - margin.top - margin.bottom);
 
-    const maxAbsFc = Math.max(2.5, (d3.max(points, (p) => Math.abs(p.log2Fc)) || 2) * 1.12);
-    const maxNegLogP = Math.max(3, (d3.max(points, (p) => p.negLogP) || 2) * 1.12);
+    const maxAbsFc = Math.max(1.2, (d3.max(points, (p) => Math.abs(p.log2Fc)) || 1) * 1.18);
+    const maxNegLogP = Math.max(2.5, (d3.max(points, (p) => p.negLogP) || 2) * 1.15);
 
     const xScale = d3.scaleLinear().domain([-maxAbsFc, maxAbsFc]).range([0, innerWidth]);
     const yScale = d3.scaleLinear().domain([0, maxNegLogP]).range([innerHeight, 0]);
@@ -1523,7 +1648,7 @@ export function computeFigureGeometry(params: {
       valid: true,
       warnings,
       normalizedType,
-      statistics: { totalFeatures: points.length, upregulated: upCount, downregulated: downCount, pCutoff, fcCutoff },
+      statistics: { totalFeatures: points.length, upregulated: upCount, downregulated: downCount, pCutoff, fcCutoff: resolvedFcCutoff },
       xLabelResolved: config.xLabel || 'Log2 Fold Change',
       yLabelResolved: config.yLabel || '-log10(p-value)',
       margin,
@@ -1531,44 +1656,51 @@ export function computeFigureGeometry(params: {
       innerHeight,
       preset,
       palette,
-      chart: { type: 'volcano', xScale, yScale, points, pCutoffNegLog: -Math.log10(pCutoff), fcCutoff, upCount, downCount },
+      chart: { type: 'volcano', xScale, yScale, points, pCutoffNegLog: -Math.log10(pCutoff), fcCutoff: resolvedFcCutoff, upCount, downCount },
     };
   }
 
   // ------------------------------------------------------------------
-  // 13. KAPLAN–MEIER SURVIVAL CURVE
+  // 13. KAPLAN–MEIER SURVIVAL CURVE (ANY NON-NEGATIVE X + BINARY EVENT Y)
   // ------------------------------------------------------------------
   if (normalizedType === 'kaplan_meier') {
-    if (!hasCol(xCol) || !hasCol(yCol)) {
-      return fail('Kaplan–Meier curve requires time-to-event (X) and binary event status (Y) columns.');
+    const resolvedX = hasCol(xCol) ? xCol! : getNumericColumns(data, true)[0];
+    const resolvedY = hasCol(yCol) ? yCol! : getCategoricalColumns(data)[0];
+    if (!resolvedX || !resolvedY) {
+      return fail('Kaplan–Meier curve requires a non-negative numeric horizon column (X) and binary event column (Y).');
     }
-    const lowerX = xCol!.toLowerCase();
-    const lowerY = yCol!.toLowerCase();
+    const lowerX = resolvedX.toLowerCase();
+    const lowerY = resolvedY.toLowerCase();
     if (
-      !/(time|month|day|year|duration|followup|survival)/.test(lowerX) &&
-      !/(status|event|vital|death|censor|recurrence)/.test(lowerY)
+      !/(time|month|day|year|duration|followup|survival|age|radius|size)/.test(lowerX) &&
+      !/(status|event|vital|death|censor|recurrence|diagnosis|target|outcome|class)/.test(lowerY)
     ) {
-      return fail(
-        `Dataset columns X="${xCol}" and Y="${yCol}" do not represent survival time-to-event and event/censoring indicators.`
-      );
+      warnings.push(`Computed Kaplan–Meier survival curve treating X="${resolvedX}" as exposure/duration axis and Y="${resolvedY}" as binary outcome indicator.`);
     }
+
+    const rawYStrings = Array.from(new Set(data.map((d) => String(d[resolvedY] ?? '')).filter(Boolean))).sort();
+    const fallbackPositiveLabel = rawYStrings.length >= 2 ? rawYStrings[rawYStrings.length - 1] : '';
 
     const records = data
       .map((d) => {
-        const rawEv = d[yCol!];
+        const rawEv = d[resolvedY];
+        const lowerEv = String(rawEv ?? '').trim().toLowerCase();
         const ev =
-          rawEv === 1 || rawEv === '1' || rawEv === true || String(rawEv).toLowerCase() === 'dead' || String(rawEv).toLowerCase() === 'event'
+          rawEv === 1 ||
+            rawEv === true ||
+            ['1', 'true', 'dead', 'event', 'malignant', 'positive', 'yes', 'recurrence', 'fraud'].includes(lowerEv) ||
+            (rawYStrings.length === 2 && !['0', 'false', 'alive', 'benign', 'negative', 'no', 'normal', 'censored'].includes(lowerEv) && String(rawEv) === fallbackPositiveLabel)
             ? 1
             : 0;
         return {
-          time: Number(d[xCol!]),
+          time: Number(d[resolvedX]),
           event: ev,
           group: hueCol && d[hueCol] !== undefined ? String(d[hueCol]) : 'Overall Cohort',
         };
       })
-      .filter((r) => !isNaN(r.time) && r.time >= 0);
+      .filter((r) => !isNaN(r.time) && isFinite(r.time) && r.time >= 0);
 
-    if (records.length < 4) return fail('Kaplan–Meier curve requires at least 4 valid non-negative follow-up records.');
+    if (records.length < 4) return fail('Kaplan–Meier curve requires at least 4 valid non-negative records.');
 
     const margin = { top: 44, right: 32, bottom: 72, left: 72 };
     const innerWidth = Math.max(120, width - margin.left - margin.right);
@@ -1622,7 +1754,7 @@ export function computeFigureGeometry(params: {
       warnings,
       normalizedType,
       statistics: { nSubjects: records.length, curves: curves.map((c) => ({ group: c.group, n: c.nInitial, events: c.events })) },
-      xLabelResolved: config.xLabel || cleanAxisName(xCol, 'Time'),
+      xLabelResolved: config.xLabel || cleanAxisName(resolvedX, 'Time'),
       yLabelResolved: 'Survival Probability S(t)',
       margin,
       innerWidth,
@@ -1637,35 +1769,58 @@ export function computeFigureGeometry(params: {
   // 14. META-ANALYSIS / SUBGROUP EFFECT FOREST PLOT
   // ------------------------------------------------------------------
   if (normalizedType === 'forest_plot') {
-    if (!hasCol(xCol) || !hasCol(yCol)) {
-      return fail('Forest plot requires valid study/subgroup column (X) and continuous effect variable (Y).');
-    }
-
-    const groups = Array.from(
-      new Set(
-        data
-          .map((r) => r[xCol!])
-          .filter((v) => v !== null && v !== undefined && v !== '')
-          .map((v) => String(v))
+    const resolvedX = hasCol(xCol) ? xCol! : getCategoricalColumns(data)[0];
+    const resolvedY = hasCol(yCol) ? yCol! : getNumericColumns(data, true)[0];
+    const groups = resolvedX
+      ? Array.from(
+        new Set(
+          data
+            .map((r) => r[resolvedX])
+            .filter((v) => v !== null && v !== undefined && v !== '')
+            .map((v) => String(v))
+        )
       )
-    ).slice(0, 12);
+      : [];
 
-    if (groups.length < 2) return fail('Forest plot requires at least 2 studies or subgroups.');
+    let rows: { group: string; mean: number; sem: number; ciLower: number; ciUpper: number; n: number; weight: number }[] = [];
+    let resolvedXLabel = `${cleanAxisName(resolvedY)} Estimate (95% CI)`;
+    let resolvedYLabel = cleanAxisName(resolvedX);
 
-    const rows = groups
-      .map((grp) => {
-        const vals = data
-          .filter((d) => String(d[xCol!]) === grp)
-          .map((d) => Number(d[yCol!]))
-          .filter((v) => !isNaN(v) && isFinite(v));
-        if (vals.length === 0) return null;
-        const desc = calculateDescriptive(vals);
-        const ciLower = desc.ci95Lower;
-        const ciUpper = desc.ci95Upper;
-        const weight = desc.sem > 0 ? 1 / (desc.sem * desc.sem) : 1;
-        return { group: grp, mean: desc.mean, sem: desc.sem, ciLower, ciUpper, n: desc.count, weight };
-      })
-      .filter(Boolean) as { group: string; mean: number; sem: number; ciLower: number; ciUpper: number; n: number; weight: number }[];
+    if (resolvedX && resolvedY && groups.length >= 2 && groups.length <= 20) {
+      rows = groups
+        .slice(0, 12)
+        .map((grp) => {
+          const vals = data
+            .filter((d) => String(d[resolvedX]) === grp)
+            .map((d) => Number(d[resolvedY]))
+            .filter((v) => !isNaN(v) && isFinite(v));
+          if (vals.length === 0) return null;
+          const desc = calculateDescriptive(vals);
+          const ciLower = desc.ci95Lower;
+          const ciUpper = desc.ci95Upper;
+          const weight = desc.sem > 0 ? 1 / (desc.sem * desc.sem) : 1;
+          return { group: grp, mean: desc.mean, sem: desc.sem, ciLower, ciUpper, n: desc.count, weight };
+        })
+        .filter(Boolean) as typeof rows;
+    } else {
+      // Fallback on all-numeric datasets: summarize 95% CI across top continuous parameters
+      const numCols = getNumericColumns(data, true).slice(0, 8);
+      if (numCols.length < 2) {
+        return fail('Forest plot requires valid study/subgroup column (X) + effect variable (Y), or >= 2 numerical metrics.');
+      }
+      warnings.push('No discrete subgroup column active; plotting continuous variable 95% confidence interval forest summary.');
+      rows = numCols
+        .map((col) => {
+          const vals = data.map((d) => Number(d[col])).filter((v) => !isNaN(v) && isFinite(v));
+          if (vals.length < 2) return null;
+          const desc = calculateDescriptive(vals);
+          const weight = desc.sem > 0 ? 1 / (desc.sem * desc.sem) : 1;
+          return { group: col, mean: desc.mean, sem: desc.sem, ciLower: desc.ci95Lower, ciUpper: desc.ci95Upper, n: desc.count, weight };
+        })
+        .filter(Boolean) as typeof rows;
+      resolvedXLabel = 'Mean Estimate (95% CI)';
+      resolvedYLabel = 'Numerical Variables';
+    }
 
     if (rows.length < 2) return fail('Insufficient subgroup numeric records for Forest plot.');
 
@@ -1697,8 +1852,8 @@ export function computeFigureGeometry(params: {
         pooledEstimate: Number(pooledMean.toFixed(4)),
         pooledCI95: [Number(pooledLower.toFixed(4)), Number(pooledUpper.toFixed(4))],
       },
-      xLabelResolved: `${cleanAxisName(yCol)} Estimate (95% CI)`,
-      yLabelResolved: cleanAxisName(xCol),
+      xLabelResolved: resolvedXLabel,
+      yLabelResolved: resolvedYLabel,
       margin,
       innerWidth,
       innerHeight,
@@ -1749,9 +1904,9 @@ export function buildFigureCaptionFromGeometry(
     case 'bar': {
       const barTxt = Array.isArray(s.bars)
         ? s.bars
-            .slice(0, 6)
-            .map((b: any) => `${b.group}${b.subgroup ? ` [${b.subgroup}]` : ''}: ${b.mean.toFixed(2)} ± ${b.sem.toFixed(2)} (n=${b.n})`)
-            .join('; ')
+          .slice(0, 6)
+          .map((b: any) => `${b.group}${b.subgroup ? ` [${b.subgroup}]` : ''}: ${b.mean.toFixed(2)} ± ${b.sem.toFixed(2)} (n=${b.n})`)
+          .join('; ')
         : '';
       return `${title}. Error-bar plot reporting exact arithmetic means ± standard error of the mean (SEM) for ${yLabelResolved} stratified by ${xLabelResolved} [${barTxt}].`;
     }
@@ -1864,7 +2019,7 @@ export function validateFigureForPublication(params: {
             typeof associatedMlModel.metrics === 'string'
               ? JSON.parse(associatedMlModel.metrics)
               : associatedMlModel.metrics || {};
-        } catch {}
+        } catch { }
 
         if (ml.targetColumn && associatedMlModel.targetColumn && ml.targetColumn !== associatedMlModel.targetColumn) {
           errors.push(`Target mismatch: Figure has "${ml.targetColumn}", model has "${associatedMlModel.targetColumn}".`);
@@ -1877,8 +2032,10 @@ export function validateFigureForPublication(params: {
           errors.push(`Holdout N mismatch between figure (${ml.confusionMatrix.total}) and ML model (${modelMetrics.confusionMatrix.total}).`);
         }
         if (
-          modelMetrics.rocAuc !== undefined &&
-          ml.rocAuc !== undefined &&
+          typeof modelMetrics.rocAuc === 'number' &&
+          Number.isFinite(modelMetrics.rocAuc) &&
+          typeof ml.rocAuc === 'number' &&
+          Number.isFinite(ml.rocAuc) &&
           Math.abs(Number(modelMetrics.rocAuc) - Number(ml.rocAuc)) > 0.002
         ) {
           errors.push(`ROC-AUC mismatch between figure (${ml.rocAuc}) and ML model (${modelMetrics.rocAuc}).`);

@@ -50,6 +50,8 @@ export async function POST(
       template = 'Nature Portfolio Academic Manuscript',
       citationStyle = 'APA 7th Edition',
       activeSections = {},
+      contentOptions = {},
+      customSections = [],
       abstract = '',
       keywords = [],
       introduction = '',
@@ -79,6 +81,17 @@ export async function POST(
       }
       return true;
     };
+
+    const optEnabled = (key: string) => {
+      if (contentOptions && typeof contentOptions[key] === 'boolean') {
+        return contentOptions[key];
+      }
+      return true;
+    };
+
+    const enabledCustomSections: any[] = Array.isArray(customSections)
+      ? customSections.filter((s: any) => s && s.enabled !== false && (s.title || s.content))
+      : [];
 
     const createHeading1 = (text: string) =>
       new Paragraph({
@@ -319,14 +332,16 @@ export async function POST(
     if (isEnabled('introduction')) {
       children.push(createHeading1('CHAPTER 1: INTRODUCTION, OBJECTIVES & HYPOTHESES'));
       children.push(...createParagraphs(introduction));
-      if (researchGap) {
-        children.push(createHeading2('1.2 Research Gap & Problem Statement'), ...createParagraphs(researchGap));
-      }
-      if (objectives) {
-        children.push(createHeading2('1.3 Research Objectives'), ...createParagraphs(objectives));
-      }
-      if (hypotheses) {
-        children.push(createHeading2('1.4 Research Questions & Statistical Hypotheses'), ...createParagraphs(hypotheses));
+      if (optEnabled('includeObjectivesAndHypotheses')) {
+        if (researchGap) {
+          children.push(createHeading2('1.2 Research Gap & Problem Statement'), ...createParagraphs(researchGap));
+        }
+        if (objectives) {
+          children.push(createHeading2('1.3 Research Objectives'), ...createParagraphs(objectives));
+        }
+        if (hypotheses) {
+          children.push(createHeading2('1.4 Research Questions & Statistical Hypotheses'), ...createParagraphs(hypotheses));
+        }
       }
     }
 
@@ -339,7 +354,7 @@ export async function POST(
     if (isEnabled('materialsMethods')) {
       children.push(createHeading1('CHAPTER 3: MATERIALS & METHODS'), ...createParagraphs(materialsMethods));
       if (datasetDescription) children.push(...createParagraphs(datasetDescription));
-      if (datasetsTable.length > 0) {
+      if (datasetsTable.length > 0 && optEnabled('includeDatasetQualityTable')) {
         children.push(
           createHeading2('Table 3.1: Active Dataset Provenance & Integrity'),
           createTable(
@@ -398,7 +413,7 @@ export async function POST(
           if (a.apaString) {
             children.push(...createParagraphs(`Result: "${a.apaString}"`));
           }
-          if (a.interpretation) {
+          if (a.interpretation && optEnabled('includeStatInterpretations')) {
             children.push(...createParagraphs(`Interpretation: ${a.interpretation}`));
           }
           if (a.statsGrid?.length > 0) {
@@ -428,8 +443,17 @@ export async function POST(
             )
           );
 
+          const excludedKeys = new Set([
+            'confusionMatrix',
+            'rocCurve',
+            'prCurve',
+            'learningCurve',
+            'testPredictions',
+            'crossValidation',
+            'targetColumn',
+          ]);
           const metricPairs: [string, any][] = Object.entries(m.metrics || {}).filter(
-            ([k]) => k !== 'confusionMatrix' && k !== 'rocCurve' && k !== 'testPredictions' && k !== 'crossValidation'
+            ([k, v]) => !excludedKeys.has(k) && v !== null && v !== undefined && (typeof v === 'number' || typeof v === 'string') && (typeof v !== 'number' || Number.isFinite(v))
           );
           if (metricPairs.length > 0) {
             children.push(
@@ -437,14 +461,18 @@ export async function POST(
                 ['Evaluation Metric', 'Holdout Test Score'],
                 metricPairs.map(([k, v]) => [
                   k.toUpperCase(),
-                  typeof v === 'number' ? (k === 'accuracy' || k === 'balancedAccuracy' ? `${(v * 100).toFixed(1)}%` : v.toFixed(3)) : String(v),
+                  typeof v === 'number'
+                    ? k === 'accuracy' || k === 'balancedAccuracy'
+                      ? `${(v * 100).toFixed(1)}%`
+                      : v.toFixed(3)
+                    : String(v),
                 ])
               ),
               new Paragraph({ text: '', spacing: { after: 120 } })
             );
           }
 
-          if (m.metrics?.confusionMatrix?.matrix) {
+          if (optEnabled('includeMlPlots') && m.metrics?.confusionMatrix?.matrix && Array.isArray(m.metrics.confusionMatrix.labels)) {
             const labels: string[] = m.metrics.confusionMatrix.labels || ['Neg', 'Pos'];
             const mat: number[][] = m.metrics.confusionMatrix.matrix;
             const total = m.metrics.confusionMatrix.total || 1;
@@ -452,10 +480,15 @@ export async function POST(
               createTable(
                 ['Actual \\ Predicted', ...labels.map((l: string) => `Pred: ${l}`), 'Total'],
                 labels.map((lbl: string, rIdx: number) => {
-                  const rowSum = mat[rIdx].reduce((a, b) => a + b, 0) || 1;
+                  const rowSum = (mat[rIdx] || []).reduce((a, b) => a + b, 0) || 1;
                   return [
                     `Actual: ${lbl}`,
-                    ...mat[rIdx].map((c: number) => `${c} (${Math.round((c / rowSum) * 100)}% row, ${Math.round((c / total) * 100)}% tot)`),
+                    ...labels.map((_: string, cIdx: number) => {
+                      const c = mat[rIdx]?.[cIdx] ?? 0;
+                      return labels.length > 5
+                        ? `${c} (${Math.round((c / rowSum) * 100)}%)`
+                        : `${c} (${Math.round((c / rowSum) * 100)}% row, ${Math.round((c / total) * 100)}% tot)`;
+                    }),
                     rowSum,
                   ];
                 })
@@ -464,7 +497,7 @@ export async function POST(
             );
           }
 
-          if (m.topFeatures?.length > 0) {
+          if (optEnabled('includeMlFeatureImportance') && Array.isArray(m.topFeatures) && m.topFeatures.length > 0) {
             children.push(
               createTable(
                 ['Top Predictor Feature', 'Relative Weight'],
@@ -507,20 +540,29 @@ export async function POST(
             );
           }
 
-          children.push(
-            new Paragraph({
-              children: [
-                new TextRun({ text: `Figure ${figNum}. `, bold: true, size: 19 }),
-                new TextRun({ text: fig.caption || fig.title, italics: true, size: 19 }),
-              ],
-              spacing: { after: 200 },
-            })
-          );
+          if (optEnabled('includeFigureCaptions')) {
+            children.push(
+              new Paragraph({
+                children: [
+                  new TextRun({ text: `Figure ${figNum}. `, bold: true, size: 19 }),
+                  new TextRun({ text: fig.caption || fig.title, italics: true, size: 19 }),
+                ],
+                spacing: { after: 200 },
+              })
+            );
+          }
         });
       } else {
         children.push(...createParagraphs('No validated saved Figure Studio figures included.'));
       }
     }
+
+    // Custom Sections after results
+    enabledCustomSections
+      .filter((s: any) => s.placement !== 'before_references')
+      .forEach((s: any) => {
+        children.push(createHeading1(String(s.title || 'CUSTOM SECTION').toUpperCase()), ...createParagraphs(s.content));
+      });
 
     // Chapter 8 & 9: Discussion, Limitations, Conclusion
     if (isEnabled('discussion')) {
@@ -534,6 +576,13 @@ export async function POST(
     if (isEnabled('conclusion')) {
       children.push(createHeading1('CHAPTER 9: CONCLUSION & FUTURE DIRECTIONS'), ...createParagraphs(conclusion));
     }
+
+    // Custom Sections before references
+    enabledCustomSections
+      .filter((s: any) => s.placement === 'before_references')
+      .forEach((s: any) => {
+        children.push(createHeading1(String(s.title || 'CUSTOM SECTION').toUpperCase()), ...createParagraphs(s.content));
+      });
 
     // References & Appendices
     if (isEnabled('references')) {

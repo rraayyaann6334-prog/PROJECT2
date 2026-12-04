@@ -37,6 +37,8 @@ yarn-error.log*
 # ResearchMate local datasets, database & generated binaries (large files)
 /data/datasets/*
 !/data/datasets/.gitkeep
+/data/automl/*
+!/data/automl/.gitkeep
 /data/*.db
 /data/*.db-journal
 /data/backups/*
@@ -46,6 +48,8 @@ yarn-error.log*
 !/data/reports/.gitkeep
 /data/exports/*
 !/data/exports/.gitkeep
+/.venv/
+backend/**/__pycache__/
 
 # vercel
 .vercel

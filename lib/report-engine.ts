@@ -20,6 +20,34 @@ export type ReportTemplate = 'nature' | 'ieee' | 'apa' | 'academic' | 'custom';
 export type PageSize = 'a4' | 'letter';
 export type Orientation = 'portrait' | 'landscape';
 
+export interface CustomReportSection {
+  id: string;
+  title: string;
+  content: string;
+  enabled: boolean;
+  placement?: 'after_results' | 'before_references';
+}
+
+export interface ReportContentOptions {
+  includeAuthorEmail: boolean;
+  includeObjectivesAndHypotheses: boolean;
+  includeDatasetQualityTable: boolean;
+  includeStatInterpretations: boolean;
+  includeMlPlots: boolean;
+  includeMlFeatureImportance: boolean;
+  includeFigureCaptions: boolean;
+}
+
+export const DEFAULT_REPORT_OPTIONS: ReportContentOptions = {
+  includeAuthorEmail: true,
+  includeObjectivesAndHypotheses: true,
+  includeDatasetQualityTable: true,
+  includeStatInterpretations: true,
+  includeMlPlots: true,
+  includeMlFeatureImportance: true,
+  includeFigureCaptions: true,
+};
+
 export interface ReportSectionConfig {
   id: string;
   num: number;
@@ -313,16 +341,24 @@ export function getCanonicalProjectSummary(project: any, targetDatasetId?: strin
     } catch {}
   }
 
+  const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
   const pVal = analysisResults.pValue;
-  const pValFormatted =
-    pVal !== undefined ? (pVal < 0.001 ? '< 0.001' : `= ${Number(pVal).toFixed(4)}`) : null;
+  const pValFormatted = isNum(pVal)
+    ? pVal < 0.001
+      ? '< 0.001'
+      : `= ${Number(pVal).toFixed(4)}`
+    : null;
 
-  const accuracy = typeof modelMetrics.accuracy === 'number' ? `${(modelMetrics.accuracy * 100).toFixed(1)}%` : null;
-  const rocAuc = typeof modelMetrics.rocAuc === 'number' ? modelMetrics.rocAuc.toFixed(3) : null;
-  const precision = typeof modelMetrics.precision === 'number' ? modelMetrics.precision.toFixed(3) : null;
-  const recall = typeof modelMetrics.recall === 'number' ? modelMetrics.recall.toFixed(3) : null;
-  const specificity = typeof modelMetrics.specificity === 'number' ? modelMetrics.specificity.toFixed(3) : null;
-  const f1Score = typeof modelMetrics.f1Score === 'number' ? modelMetrics.f1Score.toFixed(3) : null;
+  const accuracy = isNum(modelMetrics.accuracy) ? `${(modelMetrics.accuracy * 100).toFixed(1)}%` : null;
+  const rocAuc = isNum(modelMetrics.rocAuc) ? modelMetrics.rocAuc.toFixed(3) : null;
+  const precision = isNum(modelMetrics.precision) ? modelMetrics.precision.toFixed(3) : null;
+  const recall = isNum(modelMetrics.recall) ? modelMetrics.recall.toFixed(3) : null;
+  const specificity = isNum(modelMetrics.specificity) ? modelMetrics.specificity.toFixed(3) : null;
+  const f1Score = isNum(modelMetrics.f1Score) ? modelMetrics.f1Score.toFixed(3) : null;
+  const r2 = isNum(modelMetrics.r2) ? modelMetrics.r2.toFixed(3) : null;
+  const rmse = isNum(modelMetrics.rmse) ? modelMetrics.rmse.toFixed(3) : null;
+  const mae = isNum(modelMetrics.mae) ? modelMetrics.mae.toFixed(3) : null;
+  const silhouetteScore = isNum(modelMetrics.silhouetteScore) ? modelMetrics.silhouetteScore.toFixed(3) : null;
 
   let cols: any[] = [];
   let quality: any = {};
@@ -364,10 +400,10 @@ export function getCanonicalProjectSummary(project: any, targetDatasetId?: strin
           type: topAnalysis.analysisType,
           pVal,
           pValFormatted,
-          tStat: analysisResults.tStatistic !== undefined ? Number(analysisResults.tStatistic).toFixed(3) : null,
-          fStat: analysisResults.fStatistic !== undefined ? Number(analysisResults.fStatistic).toFixed(3) : null,
+          tStat: isNum(analysisResults.tStatistic) ? Number(analysisResults.tStatistic).toFixed(3) : null,
+          fStat: isNum(analysisResults.fStatistic) ? Number(analysisResults.fStatistic).toFixed(3) : null,
           df: analysisResults.degreesOfFreedom ?? null,
-          cohensD: analysisResults.cohensD !== undefined ? Number(analysisResults.cohensD).toFixed(3) : null,
+          cohensD: isNum(analysisResults.cohensD) ? Number(analysisResults.cohensD).toFixed(3) : null,
           apaString: analysisResults.apaString || '',
           interpretation: topAnalysis.interpretation || '',
         }
@@ -385,6 +421,10 @@ export function getCanonicalProjectSummary(project: any, targetDatasetId?: strin
           precision,
           recall,
           specificity,
+          r2,
+          rmse,
+          mae,
+          silhouetteScore,
           confusionMatrix: modelMetrics.confusionMatrix || null,
           rocCurve: modelMetrics.rocCurve || [],
           testSize: modelMetrics.confusionMatrix?.total ?? null,
@@ -431,7 +471,11 @@ export function buildDynamicReportNarratives(params: {
     : `Exploratory profiling quantified empirical distributions across all ${cols} variables (${numCount} numerical descriptors).`;
 
   const mlSummaryClause = canonical?.topModel
-    ? `Supervised ${canonical.topModel.algorithm.replace(/_/g, ' ')} predicting "${canonical.topModel.targetColumn}" on N=${canonical.topModel.testSize ?? 'holdout'} test observations achieved Accuracy = ${canonical.topModel.accuracy || '—'}, Precision = ${canonical.topModel.precision || '—'}, Recall = ${canonical.topModel.recall || '—'}, Specificity = ${canonical.topModel.specificity || '—'}, and ROC-AUC = ${canonical.topModel.rocAuc || '—'}.`
+    ? canonical.topModel.accuracy
+      ? `Supervised ${canonical.topModel.algorithm.replace(/_/g, ' ')} predicting "${canonical.topModel.targetColumn}" on N=${canonical.topModel.testSize ?? 'holdout'} test observations achieved Accuracy = ${canonical.topModel.accuracy}, Precision = ${canonical.topModel.precision || '—'}, Recall = ${canonical.topModel.recall || '—'}, F1 = ${canonical.topModel.f1Score || '—'}${canonical.topModel.rocAuc ? `, and ROC-AUC = ${canonical.topModel.rocAuc}` : ''}.`
+      : canonical.topModel.r2
+      ? `Regression model (${canonical.topModel.algorithm.replace(/_/g, ' ')}) predicting "${canonical.topModel.targetColumn}" achieved R² = ${canonical.topModel.r2}, RMSE = ${canonical.topModel.rmse || '—'}, and MAE = ${canonical.topModel.mae || '—'}.`
+      : `Trained ${canonical.topModel.algorithm.replace(/_/g, ' ')} (${canonical.topModel.taskType}) linked cleanly to "${dsName}"${canonical.topModel.silhouetteScore ? ` with Silhouette = ${canonical.topModel.silhouetteScore}` : ''}.`
     : `No supervised machine-learning model is currently saved for "${dsName}".`;
 
   const abstract =
@@ -466,7 +510,7 @@ export function buildDynamicReportNarratives(params: {
   const discussion =
     `Empirical analysis of "${dsName}" (N = ${rows}, p = ${cols}) establishes concrete measurable structure across ${numCount} quantitative descriptors. ` +
     `${canonical?.topAnalysis ? `Primary hypothesis evaluation (${canonical.topAnalysis.title}) confirmed p ${canonical.topAnalysis.pValFormatted}${canonical.topAnalysis.cohensD ? ` (Cohen's d = ${canonical.topAnalysis.cohensD})` : ''}, distinguishing statistical significance from practical effect magnitude. ` : ''}` +
-    `${canonical?.topModel ? `In predictive modeling, ${canonical.topModel.name} achieved ${canonical.topModel.accuracy} accuracy and ROC-AUC = ${canonical.topModel.rocAuc} on N = ${canonical.topModel.testSize ?? 'holdout'} unseen test samples, proving genuine discriminative signal across holdout instances.` : 'No ML classification metrics are reported because no trained model is currently linked to this dataset.'}`;
+    `${canonical?.topModel ? `In predictive modeling, ${canonical.topModel.name} (${canonical.topModel.algorithm.replace(/_/g, ' ')}) achieved ${canonical.topModel.accuracy ? `${canonical.topModel.accuracy} accuracy` : canonical.topModel.r2 ? `R² = ${canonical.topModel.r2}` : 'verified out-of-sample metrics'}${canonical.topModel.rocAuc ? ` and ROC-AUC = ${canonical.topModel.rocAuc}` : ''} on N = ${canonical.topModel.testSize ?? 'holdout'} unseen test samples, demonstrating measurable generalization across holdout instances.` : 'No ML evaluation metrics are reported because no trained model is currently linked to this dataset.'}`;
 
   const limitations =
     `1. Retrospective / Single-Cohort Constraints: Conclusions reflect the N = ${rows} observations present in "${dsName}" and require external cohort validation prior to clinical or translational deployment.\n\n` +

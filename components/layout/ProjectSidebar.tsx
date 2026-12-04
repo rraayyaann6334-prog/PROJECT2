@@ -59,7 +59,7 @@ export default function ProjectSidebar({
     },
     {
       href: `/projects/${projectId}/ml`,
-      label: 'Machine Learning Lab',
+      label: 'AutoML Studio',
       icon: BrainCircuit,
       exact: false,
     },

@@ -24,8 +24,8 @@ const EXPORTS_DIR = path.join(DATA_DIR, 'exports');
 
 export function ensureDirectories() {
   [DATA_DIR, DATASETS_DIR, FIGURES_DIR, REPORTS_DIR, EXPORTS_DIR].forEach((dir) => {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(/*turbopackIgnore: true*/ dir)) {
+      fs.mkdirSync(/*turbopackIgnore: true*/ dir, { recursive: true });
     }
   });
 }

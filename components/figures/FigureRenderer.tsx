@@ -477,13 +477,13 @@ export default function FigureRenderer({
                     ? isDiag
                       ? `rgba(10, 10, 10, ${Math.max(0.14, norm * 0.78)})`
                       : val > 0
-                      ? `rgba(115, 115, 115, ${Math.max(0.1, norm * 0.28)})`
-                      : '#FAFAFA'
+                        ? `rgba(115, 115, 115, ${Math.max(0.1, norm * 0.28)})`
+                        : '#FAFAFA'
                     : isDiag
-                    ? `rgba(39, 201, 138, ${Math.max(0.18, norm * 0.85)})`
-                    : val > 0
-                    ? `rgba(230, 57, 70, ${Math.max(0.16, norm * 0.75)})`
-                    : '#F7F7F2';
+                      ? `rgba(39, 201, 138, ${Math.max(0.18, norm * 0.85)})`
+                      : val > 0
+                        ? `rgba(230, 57, 70, ${Math.max(0.16, norm * 0.75)})`
+                        : '#F7F7F2';
                   const darkCell = isGrayscale && isDiag && norm > 0.52;
 
                   return (
@@ -585,8 +585,8 @@ export default function FigureRenderer({
                     ? `rgba(10, 10, 10, ${0.08 + intensity * 0.78})`
                     : `rgba(140, 140, 140, ${0.08 + intensity * 0.34})`
                   : cell.r >= 0
-                  ? `rgba(39, 201, 138, ${0.12 + intensity * 0.78})`
-                  : `rgba(230, 57, 70, ${0.12 + intensity * 0.78})`;
+                    ? `rgba(39, 201, 138, ${0.12 + intensity * 0.78})`
+                    : `rgba(230, 57, 70, ${0.12 + intensity * 0.78})`;
                 const darkCell = isGrayscale && cell.r >= 0 && intensity > 0.55;
 
                 return (
@@ -632,8 +632,8 @@ export default function FigureRenderer({
                     ? `rgba(10, 10, 10, ${0.08 + Math.abs(clamped) * 0.78})`
                     : `rgba(145, 145, 145, ${0.08 + Math.abs(clamped) * 0.36})`
                   : clamped >= 0
-                  ? `rgba(39, 201, 138, ${0.1 + Math.abs(clamped) * 0.8})`
-                  : `rgba(59, 130, 246, ${0.1 + Math.abs(clamped) * 0.8})`;
+                    ? `rgba(39, 201, 138, ${0.1 + Math.abs(clamped) * 0.8})`
+                    : `rgba(59, 130, 246, ${0.1 + Math.abs(clamped) * 0.8})`;
                 const darkCell = isGrayscale && clamped >= 0 && Math.abs(clamped) > 0.55;
                 return (
                   <g key={idx}>
@@ -669,28 +669,40 @@ export default function FigureRenderer({
               <line x1={c.xScale(c.fcCutoff)} y1={0} x2={c.xScale(c.fcCutoff)} y2={innerHeight} stroke="#777777" strokeDasharray="3 3" />
               <line x1={c.xScale(-c.fcCutoff)} y1={0} x2={c.xScale(-c.fcCutoff)} y2={innerHeight} stroke="#777777" strokeDasharray="3 3" />
               {c.points?.map((pt: any, i: number) => (
-                <circle
-                  key={i}
-                  cx={c.xScale(pt.log2Fc)}
-                  cy={c.yScale(pt.negLogP)}
-                  r={3}
-                  fill={
-                    isGrayscale
-                      ? pt.status === 'up'
-                        ? '#0A0A0A'
-                        : pt.status === 'down'
-                        ? '#FFFFFF'
-                        : '#A3A3A3'
-                      : pt.status === 'up'
-                      ? '#27C98A'
-                      : pt.status === 'down'
-                      ? '#E63946'
-                      : '#999999'
-                  }
-                  fillOpacity={0.85}
-                  stroke="#111111"
-                  strokeWidth={pt.status === 'down' && isGrayscale ? 1.0 : 0.5}
-                />
+                <g key={i}>
+                  <circle
+                    cx={c.xScale(pt.log2Fc)}
+                    cy={c.yScale(pt.negLogP)}
+                    r={3.2}
+                    fill={
+                      isGrayscale
+                        ? pt.status === 'up'
+                          ? '#0A0A0A'
+                          : pt.status === 'down'
+                            ? '#FFFFFF'
+                            : '#A3A3A3'
+                        : pt.status === 'up'
+                          ? '#27C98A'
+                          : pt.status === 'down'
+                            ? '#E63946'
+                            : '#999999'
+                    }
+                    fillOpacity={0.85}
+                    stroke="#111111"
+                    strokeWidth={pt.status === 'down' && isGrayscale ? 1.0 : 0.6}
+                  />
+                  {c.points.length <= 45 && pt.status !== 'ns' && pt.id && (
+                    <text
+                      x={c.xScale(pt.log2Fc) + 5}
+                      y={c.yScale(pt.negLogP) + 2}
+                      fontSize={7}
+                      fontWeight="bold"
+                      fill="#111111"
+                    >
+                      {String(pt.id).slice(0, 16)}
+                    </text>
+                  )}
+                </g>
               ))}
             </>
           )}
@@ -700,7 +712,14 @@ export default function FigureRenderer({
             <g transform={`translate(0, ${innerHeight})`}>
               {(c.xScale.ticks ? c.xScale.ticks(6) : c.xScale.domain?.() || []).map((tick: any, idx: number) => {
                 const xPos = c.xScale.bandwidth ? (c.xScale(tick) || 0) + c.xScale.bandwidth() / 2 : c.xScale(tick);
-                const rawLbl = typeof tick === 'number' ? (Number.isInteger(tick) ? String(tick) : tick.toFixed(1)) : String(tick);
+                const rawLbl =
+                  typeof tick === 'number'
+                    ? c.isDateX
+                      ? new Date(tick).toISOString().slice(0, 10)
+                      : Number.isInteger(tick)
+                        ? String(tick)
+                        : tick.toFixed(1)
+                    : String(tick);
                 const lbl = rawLbl.length > 15 ? rawLbl.slice(0, 14) + '…' : rawLbl;
 
                 return (

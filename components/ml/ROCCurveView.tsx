@@ -16,7 +16,16 @@ export default function ROCCurveView({ rocCurve, rocAuc }: ROCCurveViewProps) {
     );
   }
 
-  const points = rocCurve;
+  const points = rocCurve.filter(
+    (p) => p && typeof p.fpr === 'number' && Number.isFinite(p.fpr) && typeof p.tpr === 'number' && Number.isFinite(p.tpr)
+  );
+  if (points.length === 0) {
+    return (
+      <div className="inline-block bg-[#FDFDF9] border border-[#111111] p-4 text-center font-mono text-xs text-[#777777]">
+        No ROC curve coordinates recorded for this model.
+      </div>
+    );
+  }
   const size = 260;
   const padding = 35;
   const plotSize = size - 2 * padding;
@@ -35,7 +44,7 @@ export default function ROCCurveView({ rocCurve, rocAuc }: ROCCurveViewProps) {
       <div className="text-xs font-bold uppercase tracking-wider text-[#0A0A0A] mb-2 flex items-center justify-between gap-4">
         <span>ROC DISCRIMINATION CURVE</span>
         <span className="px-2.5 py-0.5 rounded-full bg-[#0A0A0A] text-white font-mono font-semibold text-[10px]">
-          AUC = {rocAuc !== undefined ? rocAuc.toFixed(3) : '—'}
+          AUC = {typeof rocAuc === 'number' && Number.isFinite(rocAuc) ? rocAuc.toFixed(3) : '—'}
         </span>
       </div>
 

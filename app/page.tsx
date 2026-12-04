@@ -50,6 +50,7 @@ export default function LandingPage() {
   const navItems = [
     { href: '/dashboard', label: 'Dashboard' },
     { href: '/projects', label: 'Projects' },
+    { href: '/automl', label: 'AutoML Studio' },
     { href: '/ai', label: 'AI Assistant' },
     { href: '/storage', label: 'Storage' },
     { href: '/settings', label: 'Settings' },
@@ -65,10 +66,10 @@ export default function LandingPage() {
     },
     {
       num: '02',
-      title: 'Machine Learning',
-      subtitle: 'Model, evaluate & compare.',
+      title: 'AutoML Studio',
+      subtitle: 'Recommend, tune & compare.',
       icon: Cpu,
-      href: '/dashboard',
+      href: '/automl',
     },
     {
       num: '03',
@@ -106,11 +107,11 @@ export default function LandingPage() {
     },
     {
       num: '04',
-      title: 'Machine Learning & AI Research Lab',
+      title: 'AutoML Studio & Model Recommendation',
       description:
-        'Leakage-free stratified holdout training, ROC-AUC curves, confusion matrices, cross-validation, multi-format manuscript export (PDF, DOCX, HTML), and AI synthesis.',
+        'Automated dataset profiling, multi-task detection, 42-algorithm suitability recommendation, Optuna hyperparameter optimization, SHAP explainability, and 13-section PDF reports.',
       icon: Sparkles,
-      href: '/ai',
+      href: '/automl',
     },
   ];
 

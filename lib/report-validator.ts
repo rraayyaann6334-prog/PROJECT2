@@ -1,4 +1,5 @@
 import { validateFigureForPublication, FigureComputationResult } from '@/lib/figure-engine';
+import { REPORT_SECTIONS } from '@/lib/report-engine';
 import {
   AuthorInput,
   validateAuthors,
@@ -92,7 +93,7 @@ export function validatePublicationReport(params: {
       );
     }
   }
-  if (selectedAnalyses.length === 0) {
+  if (selectedAnalyses.length === 0 && enabledSections['statisticalAnalysis'] !== false) {
     missingItemsWarnings.push('No statistical hypothesis tests selected for the active dataset.');
   }
 
@@ -114,7 +115,12 @@ export function validatePublicationReport(params: {
       const cm = metrics.confusionMatrix;
       if (!cm || !Array.isArray(cm.matrix) || !cm.total) {
         modelErrors.push(`ML model "${m.name}" is missing verified holdout confusion matrix counts.`);
-      } else if (cm.labels?.length === 2 && cm.total > 0 && metrics.accuracy !== undefined) {
+      } else if (
+        cm.labels?.length === 2 &&
+        cm.total > 0 &&
+        typeof metrics.accuracy === 'number' &&
+        Number.isFinite(metrics.accuracy)
+      ) {
         const tn = cm.matrix[0]?.[0] ?? 0;
         const tp = cm.matrix[1]?.[1] ?? 0;
         const impliedAcc = (tn + tp) / cm.total;
@@ -124,7 +130,11 @@ export function validatePublicationReport(params: {
           );
         }
       }
-      if (!Array.isArray(metrics.rocCurve) || metrics.rocCurve.length < 2) {
+      if (
+        Array.isArray(cm?.labels) &&
+        cm.labels.length === 2 &&
+        (!Array.isArray(metrics.rocCurve) || metrics.rocCurve.length < 2)
+      ) {
         missingItemsWarnings.push(`ML model "${m.name}" lacks ROC curve coordinates.`);
       }
       if (!m.targetColumn) {
@@ -133,7 +143,7 @@ export function validatePublicationReport(params: {
     }
   }
 
-  if (selectedModels.length === 0) {
+  if (selectedModels.length === 0 && enabledSections['mlDiagnostics'] !== false) {
     missingItemsWarnings.push('No machine-learning models attached for the active dataset.');
   }
 
@@ -176,10 +186,10 @@ export function validatePublicationReport(params: {
   const validFigureCount = figureResults.filter((f) => f.valid).length;
   const blockedFigureCount = figureResults.filter((f) => !f.valid).length;
 
-  if (selectedFigures.length === 0) {
+  if (selectedFigures.length === 0 && enabledSections['figures'] !== false) {
     missingItemsWarnings.push('No saved Figure Studio figures included. Click "Generate All Applicable Scientific Figures" or select figures.');
   }
-  if (references.length === 0) {
+  if (references.length === 0 && enabledSections['references'] !== false) {
     missingItemsWarnings.push('Reference bibliography is empty.');
   }
 
@@ -191,7 +201,9 @@ export function validatePublicationReport(params: {
       const msg =
         'Author & researcher information missing: add researcher name and department, or proceed with this missing-author notice.';
       authorWarnings.push(msg);
-      missingItemsWarnings.push(msg);
+      if (enabledSections['titlePage'] !== false) {
+        missingItemsWarnings.push(msg);
+      }
     } else if (!authRes.valid) {
       Object.entries(authRes.fieldErrors).forEach(([idxStr, fe]) => {
         Object.values(fe).forEach((m) => {
@@ -210,13 +222,21 @@ export function validatePublicationReport(params: {
     if (!hasConfiguredAuthors) {
       const msg = 'Author or institutional affiliation metadata is incomplete or missing.';
       authorWarnings.push(msg);
-      missingItemsWarnings.push(msg);
+      if (enabledSections['titlePage'] !== false) {
+        missingItemsWarnings.push(msg);
+      }
     }
   }
 
   // Separate Report Quality Dimension Scores (No misleading combined overall score)
-  const enabledCount = Object.values(enabledSections).filter(Boolean).length;
-  const contentScore = Math.min(100, Math.round(((enabledCount / 22) * 70 + (abstractText.trim().length > 80 ? 30 : 0))));
+  const totalDefinedSections = Math.max(1, REPORT_SECTIONS.length);
+  const enabledCount = Object.entries(enabledSections).filter(
+    ([id, val]) => val && REPORT_SECTIONS.some((s) => s.id === id)
+  ).length;
+  const contentScore = Math.min(
+    100,
+    Math.round((enabledCount / totalDefinedSections) * 70 + (abstractText.trim().length > 80 ? 30 : 0))
+  );
   const sciAccScore =
     datasetErrors.length > 0 || statisticalErrors.length > 0 || modelErrors.length > 0 || blockedFigureCount > 0
       ? Math.max(0, 100 - datasetErrors.length * 40 - statisticalErrors.length * 25 - modelErrors.length * 25 - blockedFigureCount * 15)

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import AppNavbar from '@/components/layout/AppNavbar';
+import AppShell from '@/components/layout/AppShell';
 import VercelWorkspaceSync from '@/components/layout/VercelWorkspaceSync';
 import { Suspense } from 'react';
 
@@ -25,7 +26,7 @@ export default function RootLayout({
           <AppNavbar />
         </Suspense>
         <Suspense fallback={<div className="p-8 text-center text-xs font-mono text-neutral-500">Loading workspace...</div>}>
-          <main>{children}</main>
+          <AppShell>{children}</AppShell>
         </Suspense>
       </body>
     </html>
