@@ -22,6 +22,7 @@ import DeploymentDownloadsPanel from '@/components/ml/DeploymentDownloadsPanel';
 import LivePredictionBench from '@/components/ml/LivePredictionBench';
 import ConfusionMatrixView from '@/components/ml/ConfusionMatrixView';
 import ROCCurveView from '@/components/ml/ROCCurveView';
+import { parseJsonResponse } from '@/lib/http-response';
 
 const TASK_LABELS: Record<string, string> = {
   classification: 'Classification',
@@ -94,7 +95,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
       return;
     }
     fetch('/api/projects')
-      .then((r) => r.json())
+      .then((r) => parseJsonResponse(r, 'Failed to load projects'))
       .then((list) => {
         if (Array.isArray(list) && list.length > 0) {
           setProjects(list);
@@ -116,9 +117,9 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
     try {
       setLoading(true);
       const [dsRes, projRes, autoRes] = await Promise.all([
-        fetch(`/api/datasets?projectId=${targetPid}`).then((r) => r.json()),
-        fetch(`/api/projects/${targetPid}`).then((r) => r.json()),
-        fetch(`/api/automl/jobs?projectId=${targetPid}`).then((r) => r.json()),
+        fetch(`/api/datasets?projectId=${targetPid}`).then((r) => parseJsonResponse(r, 'Failed to load datasets')),
+        fetch(`/api/projects/${targetPid}`).then((r) => parseJsonResponse(r, 'Failed to load project')),
+        fetch(`/api/automl/jobs?projectId=${targetPid}`).then((r) => parseJsonResponse(r, 'Failed to load AutoML jobs')),
       ]);
       if (Array.isArray(dsRes)) {
         setDatasets(dsRes);
@@ -187,8 +188,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
           computeBudget: opts?.budget ?? computeBudget,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Dataset analysis failed');
+      const data = await parseJsonResponse(res, 'Dataset analysis failed');
 
       setAnalysisData(data);
       const td = data.taskDetection;
@@ -234,8 +234,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
             fieldOfStudy: 'Automated Machine Learning',
           }),
         });
-        const createdProj = await projRes.json();
-        if (!projRes.ok) throw new Error(createdProj.error || 'Failed to initialize AutoML workspace');
+        const createdProj = await parseJsonResponse(projRes, 'Failed to initialize AutoML workspace');
         targetPid = createdProj.id;
         setProjects((prev) => [createdProj, ...prev]);
         setProjectId(targetPid);
@@ -247,8 +246,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
       fd.append('file', file);
 
       const dsRes = await fetch('/api/datasets', { method: 'POST', body: fd });
-      const uploadedDs = await dsRes.json();
-      if (!dsRes.ok) throw new Error(uploadedDs.error || 'Dataset upload failed');
+      const uploadedDs = await parseJsonResponse(dsRes, 'Dataset upload failed');
 
       setDatasets((prev) => [uploadedDs, ...prev]);
       setSelectedDatasetId(uploadedDs.id);
@@ -267,8 +265,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
     const activePid = pidOverride || projectId;
     try {
       const res = await fetch(`/api/automl/jobs/${jobId}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to read AutoML job');
+      const data = await parseJsonResponse(res, 'Failed to read AutoML job');
 
       if (data.status === 'completed' && data.results) {
         setActiveJobId(jobId);
@@ -287,7 +284,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
         }
         if (activePid) {
           fetch(`/api/projects/${activePid}`)
-            .then((r) => r.json())
+            .then((r) => parseJsonResponse(r, 'Failed to refresh workspace models'))
             .then((p) => p?.mlModels && setSavedModels(p.mlModels))
             .catch(() => {});
         }
@@ -355,8 +352,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
           },
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to start AutoML training');
+      const data = await parseJsonResponse(res, 'Failed to start AutoML training');
 
       const newJobId = data.jobId;
       setActiveJobId(newJobId);

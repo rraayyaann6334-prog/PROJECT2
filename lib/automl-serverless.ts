@@ -3,6 +3,8 @@ import {
   trainModel,
   crossValidateModel,
   predictSample,
+  stratifiedTrainTestSplit,
+  trainTestSplit,
   MLAlgorithm,
   MLModelArtifact,
 } from '@/lib/ml-engine';
@@ -752,31 +754,36 @@ function computeHoldoutPermutationImportance(
     return features.map((f) => ({ feature: f, importance: roundTo(1 / Math.max(1, features.length), 4) }));
   }
 
-  const scoreFn = (evalRows: Record<string, any>[]) => {
+  const evalRows =
+    holdoutRows.length > 140
+      ? holdoutRows.filter((_, i) => i % Math.ceil(holdoutRows.length / 140) === 0)
+      : holdoutRows;
+
+  const scoreFn = (rowsSubset: Record<string, any>[]) => {
     if (taskType === 'classification') {
       let ok = 0;
-      for (const r of evalRows) {
+      for (const r of rowsSubset) {
         const pred = String(predictSample(artifact, r as Record<string, number>).prediction);
         if (pred === String(r[targetColumn])) ok++;
       }
-      return ok / evalRows.length;
+      return ok / rowsSubset.length;
     }
-    const acts = evalRows.map((r) => Number(r[targetColumn]) || 0);
+    const acts = rowsSubset.map((r) => Number(r[targetColumn]) || 0);
     const meanY = acts.reduce((a, b) => a + b, 0) / acts.length;
     let sse = 0;
     let sst = 0;
-    for (let i = 0; i < evalRows.length; i++) {
-      const p = Number(predictSample(artifact, evalRows[i] as Record<string, number>).prediction) || 0;
+    for (let i = 0; i < rowsSubset.length; i++) {
+      const p = Number(predictSample(artifact, rowsSubset[i] as Record<string, number>).prediction) || 0;
       sse += Math.pow(acts[i] - p, 2);
       sst += Math.pow(acts[i] - meanY, 2);
     }
     return sst > 0 ? 1 - sse / sst : 0;
   };
 
-  const baseScore = scoreFn(holdoutRows);
+  const baseScore = scoreFn(evalRows);
   const rawDrops = features.map((f, fIdx) => {
-    const colVals = holdoutRows.map((r) => r[f]);
-    const rotated = holdoutRows.map((r, i) => ({
+    const colVals = evalRows.map((r) => r[f]);
+    const rotated = evalRows.map((r, i) => ({
       ...r,
       [f]: colVals[(i + 7 + fIdx) % colVals.length],
     }));
@@ -788,6 +795,129 @@ function computeHoldoutPermutationImportance(
   return features
     .map((f, idx) => ({ feature: f, importance: roundTo(rawDrops[idx] / sumDrop, 4) }))
     .sort((a, b) => b.importance - a.importance);
+}
+
+/** Builds local interventional feature attribution explanations compatible with ExplainabilityPanel. */
+function buildServerlessLocalExplanations(
+  artifact: MLModelArtifact,
+  holdoutRows: Record<string, any>[],
+  medians: Record<string, number>,
+  featImp: { feature: string; importance: number }[],
+  targetColumn: string,
+  taskType: 'classification' | 'regression'
+) {
+  const topFeats = featImp.slice(0, 6).map((f) => f.feature);
+  const samplePool = holdoutRows.slice(0, 120);
+  if (samplePool.length === 0 || topFeats.length === 0) {
+    return { baseValue: 0, individualExplanations: [], beeswarmSample: [] };
+  }
+
+  const medianBaselineRow: Record<string, number> = { ...medians };
+  const getScalarOutput = (res: { prediction: any; confidence?: number }, refLabel?: string): number => {
+    if (taskType === 'regression') {
+      const n = Number(res.prediction);
+      return Number.isFinite(n) ? n : 0;
+    }
+    const conf = typeof res.confidence === 'number' ? res.confidence : 0.75;
+    if (refLabel !== undefined) {
+      return String(res.prediction) === refLabel ? conf : 1 - conf;
+    }
+    return conf;
+  };
+
+  const medianPred = predictSample(artifact, medianBaselineRow);
+  const baseValue =
+    taskType === 'regression'
+      ? roundTo(Number(medianPred.prediction) || 0, 4)
+      : roundTo(samplePool.reduce((s, r) => s + getScalarOutput(predictSample(artifact, r as Record<string, number>)), 0) / samplePool.length, 4);
+
+  const scored = samplePool.map((row, idx) => {
+    const res = predictSample(artifact, row as Record<string, number>);
+    const sortKey =
+      taskType === 'regression'
+        ? Number(res.prediction) || 0
+        : (res.confidence ?? 0.5) * (String(res.prediction) === String(row[targetColumn]) ? 1 : -1);
+    return { idx, row, res, sortKey };
+  });
+  scored.sort((a, b) => a.sortKey - b.sortKey);
+
+  const pickIndices = Array.from(
+    new Set([0, Math.floor(scored.length / 2), Math.max(0, scored.length - 1)])
+  );
+
+  const individualExplanations = pickIndices.map((sIdx) => {
+    const item = scored[sIdx];
+    const predRaw = item.res.prediction;
+    const predLabel =
+      taskType === 'regression' && Number.isFinite(Number(predRaw))
+        ? roundTo(Number(predRaw), 4)
+        : String(predRaw);
+    const fullScore = getScalarOutput(item.res, String(predRaw));
+
+    const contribs = topFeats.map((fname) => {
+      const masked = { ...item.row, [fname]: medians[fname] ?? 0 };
+      const maskedRes = predictSample(artifact, masked as Record<string, number>);
+      const maskedScore = getScalarOutput(maskedRes, String(predRaw));
+      let delta = fullScore - maskedScore;
+      if (Math.abs(delta) < 1e-6 && artifact.weights) {
+        const fPos = artifact.features.indexOf(fname);
+        if (fPos >= 0) {
+          const zDiff =
+            ((Number(item.row[fname]) || 0) - (medians[fname] ?? 0)) /
+            (artifact.scaler?.stds?.[fPos] || 1);
+          delta = artifact.weights[fPos] * zDiff;
+        }
+      }
+      return {
+        feature: fname,
+        value: roundTo(Number(item.row[fname]) || 0, 4),
+        shapContribution: roundTo(delta, 5),
+        direction: delta >= 0 ? 'positive' : 'negative',
+      };
+    });
+    contribs.sort((a, b) => Math.abs(b.shapContribution) - Math.abs(a.shapContribution));
+
+    const netShift = roundTo(contribs.reduce((s, c) => s + c.shapContribution, 0), 4);
+    const topPos = contribs.find((c) => c.shapContribution > 0);
+    const topNeg = contribs.find((c) => c.shapContribution < 0);
+    let explanation = `Predicted ${predLabel} (actual ${item.row[targetColumn]}, net attribution shift ${netShift >= 0 ? '+' : ''}${netShift}).`;
+    if (topPos) explanation += ` Raised primarily by '${topPos.feature}' (${topPos.value}).`;
+    if (topNeg) explanation += ` Offset downward by '${topNeg.feature}' (${topNeg.value}).`;
+
+    return {
+      sampleIndex: item.idx + 1,
+      predictedOutput: predLabel,
+      actual: item.row[targetColumn],
+      baseValue,
+      netShapSum: netShift,
+      topContributions: contribs,
+      explanation,
+    };
+  });
+
+  // Compact 12-row beeswarm sample across top 5 features
+  const swarmFeats = topFeats.slice(0, 5);
+  const swarmRows = scored.filter((_, i) => i % Math.max(1, Math.floor(scored.length / 12)) === 0).slice(0, 12);
+  const beeswarmSample: { feature: string; featureValue: number; shapValue: number; normalizedValue: number }[] = [];
+  for (const fname of swarmFeats) {
+    const vals = swarmRows.map((s) => Number(s.row[fname]) || 0);
+    const minV = Math.min(...vals);
+    const span = Math.max(1e-6, Math.max(...vals) - minV);
+    for (let rIdx = 0; rIdx < swarmRows.length; rIdx++) {
+      const s = swarmRows[rIdx];
+      const fullS = getScalarOutput(s.res, String(s.res.prediction));
+      const maskedRes = predictSample(artifact, { ...s.row, [fname]: medians[fname] ?? 0 } as Record<string, number>);
+      const delta = fullS - getScalarOutput(maskedRes, String(s.res.prediction));
+      beeswarmSample.push({
+        feature: fname,
+        featureValue: roundTo(vals[rIdx], 4),
+        shapValue: roundTo(delta, 5),
+        normalizedValue: roundTo((vals[rIdx] - minV) / span, 3),
+      });
+    }
+  }
+
+  return { baseValue, individualExplanations, beeswarmSample };
 }
 
 /** Computes real standardized 2D PCA projection on numeric matrix. */
@@ -896,9 +1026,17 @@ export function runServerlessAutoMlTraining(params: {
   const leaderboard: any[] = [];
   const artifactsMap: Record<string, any> = {};
 
+  const effectiveKFolds = cleanRows.length > 2000 ? Math.min(3, kFolds) : kFolds;
+
   if (taskType === 'classification' || taskType === 'regression') {
     if (!targetCol) throw new Error(`A valid target column is required for ${taskType}.`);
     if (features.length === 0) throw new Error('No numeric/categorical predictor columns remain after excluding target and IDs.');
+
+    const evalSplit =
+      taskType === 'classification'
+        ? stratifiedTrainTestSplit(cleanRows, (r) => r[targetCol], 0.25, 42)
+        : trainTestSplit(cleanRows, 0.25, 42);
+    const holdoutRows = evalSplit.test.length >= 6 ? evalSplit.test : cleanRows.slice(-Math.max(6, Math.floor(cleanRows.length * 0.25)));
 
     for (const algoMeta of chosenAlgos) {
       const t0 = Date.now();
@@ -910,15 +1048,22 @@ export function runServerlessAutoMlTraining(params: {
         mlAlgo,
         features,
         targetCol,
-        Math.min(kFolds, Math.max(2, Math.floor(cleanRows.length / 8))),
+        Math.min(effectiveKFolds, Math.max(2, Math.floor(cleanRows.length / 8))),
         42
       );
 
-      const holdoutRows = cleanRows.slice(-trained.testSize);
       const featImp = computeHoldoutPermutationImportance(
         trained.artifact,
         holdoutRows.length >= 6 ? holdoutRows : cleanRows.slice(0, Math.min(60, cleanRows.length)),
         features,
+        targetCol,
+        taskType
+      );
+      const localExplain = buildServerlessLocalExplanations(
+        trained.artifact,
+        holdoutRows,
+        medians,
+        featImp,
         targetCol,
         taskType
       );
@@ -1011,20 +1156,14 @@ export function runServerlessAutoMlTraining(params: {
         metrics: m,
         featureImportance: featImp,
         explainability: {
+          supported: true,
           method: 'Holdout Permutation Attribution',
+          baseValue: localExplain.baseValue,
           narrative: `Top predictor for ${targetCol} under ${algoMeta.name} is "${featImp[0]?.feature || features[0]}" (${roundTo((featImp[0]?.importance || 0) * 100, 1)}% relative holdout impact).`,
           globalShap: featImp.map((fi) => ({ feature: fi.feature, normalizedImportance: fi.importance })),
           permutationImportance: featImp,
-          individualExplanations: holdoutRows.slice(0, 3).map((sample, sIdx) => ({
-            sampleIndex: sIdx + 1,
-            prediction: predictSample(trained.artifact, sample as Record<string, number>).prediction,
-            actual: sample[targetCol],
-            contributions: featImp.slice(0, 5).map((fi) => ({
-              feature: fi.feature,
-              value: sample[fi.feature],
-              impact: fi.importance,
-            })),
-          })),
+          beeswarmSample: localExplain.beeswarmSample,
+          individualExplanations: localExplain.individualExplanations,
         },
         charts,
         limitations: [

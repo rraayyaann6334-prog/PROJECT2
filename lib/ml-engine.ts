@@ -219,22 +219,20 @@ interface TreeNode {
   samples?: number;
 }
 
-function calculateGini(labels: any[]): number {
-  if (labels.length === 0) return 0;
-  const counts: Record<string, number> = {};
-  for (const val of labels) counts[String(val)] = (counts[String(val)] || 0) + 1;
-  let sumSq = 0;
-  for (const k in counts) {
-    const p = counts[k] / labels.length;
-    sumSq += p * p;
+function sampleFeatureIndices(numFeatures: number, maxFeatures: number | undefined, seed: number): number[] {
+  const all = Array.from({ length: numFeatures }, (_, i) => i);
+  if (!maxFeatures || maxFeatures >= numFeatures || maxFeatures < 1) {
+    return all;
   }
-  return 1 - sumSq;
-}
-
-function calculateVariance(values: number[]): number {
-  if (values.length <= 1) return 0;
-  const mean = values.reduce((a, b) => a + b, 0) / values.length;
-  return values.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / values.length;
+  let s = (Math.abs(seed) || 1) % 0x7fffffff;
+  for (let i = 0; i < maxFeatures; i++) {
+    s = (1103515245 * s + 12345) % 0x80000000;
+    const j = i + (s % (numFeatures - i));
+    const tmp = all[i];
+    all[i] = all[j];
+    all[j] = tmp;
+  }
+  return all.slice(0, maxFeatures);
 }
 
 function buildDecisionTree(
@@ -243,76 +241,173 @@ function buildDecisionTree(
   depth = 0,
   maxDepth = 5,
   minSamplesSplit = 4,
-  isClassification = true
+  isClassification = true,
+  maxFeatures?: number,
+  seed = 42
 ): TreeNode {
   const n = X.length;
   if (n === 0) return { isLeaf: true, prediction: null };
 
+  const numFeatures = X[0]?.length || 0;
   let leafPred: any;
-  if (isClassification) {
-    const counts: Record<string, number> = {};
-    for (const val of y) counts[String(val)] = (counts[String(val)] || 0) + 1;
-    leafPred = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
-  } else {
-    leafPred = y.reduce((a, b) => a + Number(b), 0) / n;
-  }
+  let classCount = 0;
+  let yInt: Int32Array | null = null;
+  let totalCounts: Int32Array | null = null;
+  let yNum: Float64Array | null = null;
+  let meanY = 0;
+  let totalDeltaSq = 0;
+  let baseImpurity = 0;
 
-  const uniqueY = new Set(y);
-  if (depth >= maxDepth || n < minSamplesSplit || uniqueY.size <= 1) {
-    return { isLeaf: true, prediction: leafPred, samples: n };
+  if (isClassification) {
+    const classKeys: string[] = [];
+    const classMap = new Map<string, number>();
+    yInt = new Int32Array(n);
+    const rawCounts: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const k = String(y[i]);
+      let cid = classMap.get(k);
+      if (cid === undefined) {
+        cid = classKeys.length;
+        classMap.set(k, cid);
+        classKeys.push(k);
+        rawCounts.push(0);
+      }
+      yInt[i] = cid;
+      rawCounts[cid]++;
+    }
+    classCount = classKeys.length;
+    totalCounts = Int32Array.from(rawCounts);
+    let bestCls = 0;
+    let totalSq = 0;
+    for (let c = 0; c < classCount; c++) {
+      if (rawCounts[c] > rawCounts[bestCls]) bestCls = c;
+      totalSq += rawCounts[c] * rawCounts[c];
+    }
+    leafPred = classKeys[bestCls];
+    baseImpurity = 1 - totalSq / (n * n);
+    if (depth >= maxDepth || n < minSamplesSplit || classCount <= 1 || numFeatures === 0) {
+      return { isLeaf: true, prediction: leafPred, samples: n };
+    }
+  } else {
+    yNum = new Float64Array(n);
+    let sumY = 0;
+    for (let i = 0; i < n; i++) {
+      const v = Number(y[i]);
+      yNum[i] = v;
+      sumY += v;
+    }
+    meanY = sumY / n;
+    leafPred = meanY;
+    for (let i = 0; i < n; i++) {
+      const d = yNum[i] - meanY;
+      totalDeltaSq += d * d;
+    }
+    baseImpurity = totalDeltaSq / n;
+    if (depth >= maxDepth || n < minSamplesSplit || baseImpurity <= 1e-12 || numFeatures === 0) {
+      return { isLeaf: true, prediction: leafPred, samples: n };
+    }
   }
 
   let bestGain = -Infinity;
   let bestFeat = -1;
   let bestThresh = 0;
-  let bestLeftIndices: number[] = [];
-  let bestRightIndices: number[] = [];
 
-  const numFeatures = X[0].length;
-  const baseImpurity = isClassification ? calculateGini(y) : calculateVariance(y);
+  const candidateFeatures = sampleFeatureIndices(
+    numFeatures,
+    maxFeatures,
+    seed + depth * 97 + n * 31
+  );
+  const order = new Int32Array(n);
+  const leftCounts = isClassification ? new Int32Array(classCount) : null;
 
-  for (let f = 0; f < numFeatures; f++) {
-    const vals = Array.from(new Set(X.map((row) => row[f]))).sort((a, b) => a - b);
-    for (let i = 0; i < vals.length - 1; i++) {
-      const thresh = (vals[i] + vals[i + 1]) / 2;
-      const leftIdx: number[] = [];
-      const rightIdx: number[] = [];
+  for (let fi = 0; fi < candidateFeatures.length; fi++) {
+    const f = candidateFeatures[fi];
+    for (let i = 0; i < n; i++) order[i] = i;
+    order.sort((a, b) => X[a][f] - X[b][f]);
 
-      for (let r = 0; r < n; r++) {
-        if (X[r][f] <= thresh) leftIdx.push(r);
-        else rightIdx.push(r);
+    if (!(X[order[0]][f] < X[order[n - 1]][f])) continue;
+
+    if (isClassification && yInt && totalCounts && leftCounts) {
+      leftCounts.fill(0);
+      for (let pos = 0; pos < n - 1; pos++) {
+        const idx = order[pos];
+        leftCounts[yInt[idx]]++;
+        const curVal = X[idx][f];
+        const nextVal = X[order[pos + 1]][f];
+        if (curVal >= nextVal) continue;
+
+        const leftN = pos + 1;
+        const rightN = n - leftN;
+        let leftSq = 0;
+        let rightSq = 0;
+        for (let c = 0; c < classCount; c++) {
+          const lc = leftCounts[c];
+          const rc = totalCounts[c] - lc;
+          leftSq += lc * lc;
+          rightSq += rc * rc;
+        }
+        const leftGini = 1 - leftSq / (leftN * leftN);
+        const rightGini = 1 - rightSq / (rightN * rightN);
+        const splitImpurity = (leftN * leftGini + rightN * rightGini) / n;
+        const gain = baseImpurity - splitImpurity;
+
+        if (gain > bestGain) {
+          bestGain = gain;
+          bestFeat = f;
+          bestThresh = (curVal + nextVal) * 0.5;
+        }
       }
+    } else if (yNum) {
+      let leftSum = 0;
+      let leftSumSq = 0;
+      for (let pos = 0; pos < n - 1; pos++) {
+        const idx = order[pos];
+        const dy = yNum[idx] - meanY;
+        leftSum += dy;
+        leftSumSq += dy * dy;
+        const curVal = X[idx][f];
+        const nextVal = X[order[pos + 1]][f];
+        if (curVal >= nextVal) continue;
 
-      if (leftIdx.length === 0 || rightIdx.length === 0) continue;
+        const leftN = pos + 1;
+        const rightN = n - leftN;
+        const rightSum = -leftSum;
+        const rightSumSq = Math.max(0, totalDeltaSq - leftSumSq);
+        const leftVar = Math.max(0, leftSumSq / leftN - (leftSum / leftN) * (leftSum / leftN));
+        const rightVar = Math.max(0, rightSumSq / rightN - (rightSum / rightN) * (rightSum / rightN));
+        const splitImpurity = (leftN * leftVar + rightN * rightVar) / n;
+        const gain = baseImpurity - splitImpurity;
 
-      const leftY = leftIdx.map((idx) => y[idx]);
-      const rightY = rightIdx.map((idx) => y[idx]);
-
-      const leftImp = isClassification ? calculateGini(leftY) : calculateVariance(leftY);
-      const rightImp = isClassification ? calculateGini(rightY) : calculateVariance(rightY);
-
-      const splitImpurity =
-        (leftIdx.length / n) * leftImp + (rightIdx.length / n) * rightImp;
-      const gain = baseImpurity - splitImpurity;
-
-      if (gain > bestGain) {
-        bestGain = gain;
-        bestFeat = f;
-        bestThresh = thresh;
-        bestLeftIndices = leftIdx;
-        bestRightIndices = rightIdx;
+        if (gain > bestGain) {
+          bestGain = gain;
+          bestFeat = f;
+          bestThresh = (curVal + nextVal) * 0.5;
+        }
       }
     }
   }
 
-  if (bestGain <= 0 || bestLeftIndices.length === 0 || bestRightIndices.length === 0) {
+  if (bestGain <= 1e-12 || bestFeat < 0) {
     return { isLeaf: true, prediction: leafPred, samples: n };
   }
 
-  const leftX = bestLeftIndices.map((i) => X[i]);
-  const leftY = bestLeftIndices.map((i) => y[i]);
-  const rightX = bestRightIndices.map((i) => X[i]);
-  const rightY = bestRightIndices.map((i) => y[i]);
+  const leftX: number[][] = [];
+  const leftY: any[] = [];
+  const rightX: number[][] = [];
+  const rightY: any[] = [];
+  for (let r = 0; r < n; r++) {
+    if (X[r][bestFeat] <= bestThresh) {
+      leftX.push(X[r]);
+      leftY.push(y[r]);
+    } else {
+      rightX.push(X[r]);
+      rightY.push(y[r]);
+    }
+  }
+
+  if (leftX.length === 0 || rightX.length === 0) {
+    return { isLeaf: true, prediction: leafPred, samples: n };
+  }
 
   return {
     isLeaf: false,
@@ -320,8 +415,8 @@ function buildDecisionTree(
     threshold: bestThresh,
     samples: n,
     impurity: baseImpurity,
-    left: buildDecisionTree(leftX, leftY, depth + 1, maxDepth, minSamplesSplit, isClassification),
-    right: buildDecisionTree(rightX, rightY, depth + 1, maxDepth, minSamplesSplit, isClassification),
+    left: buildDecisionTree(leftX, leftY, depth + 1, maxDepth, minSamplesSplit, isClassification, maxFeatures, seed),
+    right: buildDecisionTree(rightX, rightY, depth + 1, maxDepth, minSamplesSplit, isClassification, maxFeatures, seed),
   };
 }
 
@@ -349,6 +444,11 @@ function trainRandomForest(
 ): TreeNode[] {
   const trees: TreeNode[] = [];
   const n = X.length;
+  const numFeatures = X[0]?.length || 0;
+  const mtry = isClassification
+    ? Math.max(1, Math.round(Math.sqrt(numFeatures)))
+    : Math.max(1, Math.ceil(numFeatures * 0.6));
+  const bootSize = Math.min(n, 1500);
   let currentSeed = seed;
 
   const pseudoRandom = () => {
@@ -360,12 +460,12 @@ function trainRandomForest(
     // Bootstrap sampling with replacement
     const bootX: number[][] = [];
     const bootY: any[] = [];
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < bootSize; i++) {
       const idx = Math.floor(pseudoRandom() * n);
       bootX.push(X[idx]);
       bootY.push(y[idx]);
     }
-    const tree = buildDecisionTree(bootX, bootY, 0, maxDepth, 4, isClassification);
+    const tree = buildDecisionTree(bootX, bootY, 0, maxDepth, 4, isClassification, mtry, seed + t * 131);
     trees.push(tree);
   }
   return trees;

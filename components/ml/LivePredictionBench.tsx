@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Play, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react';
+import { parseJsonResponse } from '@/lib/http-response';
 
 interface LivePredictionBenchProps {
   modelId: string;
@@ -49,12 +50,8 @@ export default function LivePredictionBench({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ modelId, inputValues: inputs }),
       });
-      const data = await res.json();
-      if (res.ok) {
-        setResult(data);
-      } else {
-        setError(data.error || 'Prediction failed');
-      }
+      const data = await parseJsonResponse(res, 'Prediction failed');
+      setResult(data);
     } catch (err: any) {
       setError(err.message || 'Inference error');
     } finally {

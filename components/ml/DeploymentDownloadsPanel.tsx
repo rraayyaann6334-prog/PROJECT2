@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Download, FileText, Upload, Play, BookmarkCheck, FileSpreadsheet, AlertCircle } from 'lucide-react';
 import { jsPDF } from 'jspdf';
+import { parseJsonResponse } from '@/lib/http-response';
 
 interface DeploymentDownloadsPanelProps {
   jobId: string;
@@ -42,8 +43,7 @@ export default function DeploymentDownloadsPanel({
       const res = await fetch(`/api/automl/models/${artifactId}/save-workspace`, {
         method: 'POST',
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to save model');
+      const data = await parseJsonResponse(res, 'Failed to save model');
       setPinnedMsg('Saved to ResearchMate Workspace & synced for Figure Studio / Reports.');
       onModelPinned?.(data.mlModel);
     } catch (err: any) {
@@ -77,8 +77,7 @@ export default function DeploymentDownloadsPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Prediction failed');
+      const data = await parseJsonResponse(res, 'Prediction failed');
       setSingleResult(data);
     } catch (err: any) {
       setBatchError(err.message);
@@ -101,8 +100,7 @@ export default function DeploymentDownloadsPanel({
         method: 'POST',
         body: fd,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Batch prediction failed');
+      const data = await parseJsonResponse(res, 'Batch prediction failed');
       setBatchResult(data);
     } catch (err: any) {
       setBatchError(err.message);
