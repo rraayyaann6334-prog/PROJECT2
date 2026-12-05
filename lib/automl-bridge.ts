@@ -19,12 +19,41 @@ export function getAutoMlDirs() {
   return { base, jobsDir, modelsDir, predictionsDir };
 }
 
-export function resolvePythonExecutable(): string {
-  const venvPy = path.join(/*turbopackIgnore: true*/ process.cwd(), '.venv', 'bin', 'python');
-  if (fs.existsSync(/*turbopackIgnore: true*/ venvPy)) {
-    return venvPy;
+export function resolvePythonExecutable(): string | null {
+  if (process.env.VERCEL === '1' || process.env.DISABLE_PYTHON_AUTOML === '1') {
+    return null;
   }
-  return process.env.PYTHON_BIN || 'python3';
+  const candidates = [
+    process.env.PYTHON_BIN,
+    path.join(/*turbopackIgnore: true*/ process.cwd(), '.venv', 'bin', 'python'),
+    path.join(/*turbopackIgnore: true*/ process.cwd(), '.venv', 'bin', 'python3'),
+    '/opt/homebrew/bin/python3',
+    '/usr/local/bin/python3',
+    '/usr/bin/python3',
+  ].filter(Boolean) as string[];
+
+  for (const cand of candidates) {
+    try {
+      if (fs.existsSync(/*turbopackIgnore: true*/ cand)) {
+        return cand;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+export function isPythonAutoMlEnabled(): boolean {
+  return resolvePythonExecutable() !== null;
+}
+
+export function isPythonRuntimeError(err: unknown): boolean {
+  const msg = String((err as any)?.message || err || '');
+  return (
+    msg.includes('ENOENT') ||
+    msg.includes('No module named') ||
+    msg.includes('ModuleNotFoundError') ||
+    msg.includes('Python executable not found')
+  );
 }
 
 export function resolveDatasetStoragePath(datasetId: string, fallbackFilePath?: string | null): string {
@@ -45,6 +74,9 @@ export async function runPythonAutoMlAction<T = any>(
 ): Promise<T> {
   const { jobsDir } = getAutoMlDirs();
   const pythonBin = resolvePythonExecutable();
+  if (!pythonBin) {
+    throw new Error('Python executable not found (serverless fallback active).');
+  }
   const token = `${action}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const inputPath = path.join(jobsDir, `${token}_in.json`);
   const outputPath = path.join(jobsDir, `${token}_out.json`);
@@ -86,6 +118,9 @@ export async function runPythonAutoMlAction<T = any>(
 export function launchBackgroundAutoMlJob(jobId: string, payload: Record<string, any>) {
   const { jobsDir, modelsDir } = getAutoMlDirs();
   const pythonBin = resolvePythonExecutable();
+  if (!pythonBin) {
+    throw new Error('Python executable not found (serverless fallback active).');
+  }
   const inputPath = path.join(jobsDir, `${jobId}_input.json`);
   const progressFile = path.join(jobsDir, `${jobId}_progress.json`);
   const resultFile = path.join(jobsDir, `${jobId}_result.json`);

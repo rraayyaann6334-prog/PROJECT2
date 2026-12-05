@@ -210,7 +210,9 @@ export default function DeploymentDownloadsPanel({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-xs font-mono font-semibold text-[#0A0A0A]"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download Serialized Model (.joblib)</span>
+                <span>
+                  Download Serialized Model ({model.hyperparameters?.engine === 'typescript-serverless' || model.serializedArtifact ? '.json' : '.joblib'})
+                </span>
               </a>
               <a
                 href={`/api/automl/models/${artifactId}/download?type=metrics`}

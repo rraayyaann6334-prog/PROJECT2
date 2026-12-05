@@ -360,10 +360,16 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
 
       const newJobId = data.jobId;
       setActiveJobId(newJobId);
+      if (data.status === 'completed') {
+        setJobProgress(null);
+        await fetchJobDetails(newJobId);
+        return;
+      }
+
       setJobProgress({
         status: 'running',
         progressPct: data.progressPct || 5,
-        currentStage: data.currentStage || 'Starting Python workers',
+        currentStage: data.currentStage || 'Starting AutoML workers',
       });
 
       pollTimerRef.current = setInterval(() => {
@@ -1207,16 +1213,16 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
                             <td className="p-2.5 font-extrabold text-[#0A0A0A]">{item.testScore ?? '—'}</td>
                             {activeTask === 'classification' && (
                               <>
-                                <td className="p-2.5">{m.accuracy !== undefined ? `${(m.accuracy * 100).toFixed(1)}%` : '—'}</td>
-                                <td className="p-2.5">{m.f1Score?.toFixed(3) ?? '—'}</td>
-                                <td className="p-2.5">{m.rocAuc?.toFixed(3) ?? '—'}</td>
+                                <td className="p-2.5">{typeof m.accuracy === 'number' ? `${(m.accuracy * 100).toFixed(1)}%` : '—'}</td>
+                                <td className="p-2.5">{typeof m.f1Score === 'number' ? m.f1Score.toFixed(3) : '—'}</td>
+                                <td className="p-2.5">{typeof m.rocAuc === 'number' ? m.rocAuc.toFixed(3) : '—'}</td>
                               </>
                             )}
                             {activeTask === 'regression' && (
                               <>
-                                <td className="p-2.5">{m.r2?.toFixed(3) ?? '—'}</td>
-                                <td className="p-2.5">{m.rmse?.toFixed(3) ?? '—'}</td>
-                                <td className="p-2.5">{m.mae?.toFixed(3) ?? '—'}</td>
+                                <td className="p-2.5">{typeof m.r2 === 'number' ? m.r2.toFixed(3) : '—'}</td>
+                                <td className="p-2.5">{typeof m.rmse === 'number' ? m.rmse.toFixed(3) : '—'}</td>
+                                <td className="p-2.5">{typeof m.mae === 'number' ? m.mae.toFixed(3) : '—'}</td>
                               </>
                             )}
                             {activeTask === 'time_series' && (

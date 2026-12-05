@@ -1197,6 +1197,14 @@ export function predictSample(
   }
 
   if (taskType === 'regression') {
+    if (algorithm === 'random_forest' && artifact.forestTrees && artifact.forestTrees.length > 0) {
+      const preds = artifact.forestTrees.map((t) => Number(predictTree(t, normX)));
+      const avg = preds.reduce((a, b) => a + b, 0) / preds.length;
+      return {
+        prediction: Math.round(avg * 1000) / 1000,
+        explanation: `Random Forest regression ensemble mean across ${artifact.forestTrees.length} decision trees: y = ${avg.toFixed(3)}.`,
+      };
+    }
     if (artifact.weights && artifact.bias !== undefined) {
       let val = artifact.bias;
       for (let i = 0; i < normX.length; i++) val += artifact.weights[i] * normX[i];
