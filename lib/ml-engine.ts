@@ -596,7 +596,7 @@ function predictGaussianNaiveBayes(
     classVars: Record<string, number[]>;
     classes: number[];
   }
-): { pred: number; proba: number } {
+): { pred: number; proba: number; posProba: number } {
   let bestLogLikelihood = -Infinity;
   let bestClass = model.classes[0];
   const scores: Record<number, number> = {};
@@ -620,10 +620,12 @@ function predictGaussianNaiveBayes(
   }
 
   const expScores = model.classes.map((c) => Math.exp(scores[c] - bestLogLikelihood));
-  const sumExp = expScores.reduce((a, b) => a + b, 0);
-  const proba = (expScores[model.classes.indexOf(bestClass)] || 1) / (sumExp || 1);
+  const sumExp = expScores.reduce((a, b) => a + b, 0) || 1;
+  const proba = (expScores[model.classes.indexOf(bestClass)] || 0) / sumExp;
+  const posIdx = model.classes.indexOf(1);
+  const posProba = posIdx >= 0 ? expScores[posIdx] / sumExp : (bestClass === 0 ? 1 - proba : proba);
 
-  return { pred: bestClass, proba };
+  return { pred: bestClass, proba, posProba };
 }
 
 // --------------------------------------------------------------------------
@@ -859,7 +861,7 @@ export function trainModel(
 
       predictions = X_test.map((x) => {
         const res = predictGaussianNaiveBayes(x, nb);
-        probabilities.push(res.proba);
+        probabilities.push(res.posProba);
         return res.pred;
       });
 
