@@ -11,6 +11,7 @@ SUPPORTED_TASKS = [
     "time_series",
     "anomaly_detection",
     "dimensionality_reduction",
+    "association_rule_mining",
 ]
 
 DEFAULT_PRIMARY_METRICS: dict[str, list[dict[str, str]]] = {
@@ -49,6 +50,12 @@ DEFAULT_PRIMARY_METRICS: dict[str, list[dict[str, str]]] = {
         {"id": "trustworthiness", "label": "Neighborhood Trustworthiness"},
         {"id": "explained_variance", "label": "Explained Variance Ratio"},
     ],
+    "association_rule_mining": [
+        {"id": "mean_lift", "label": "Mean Rule Lift"},
+        {"id": "max_lift", "label": "Peak Lift"},
+        {"id": "mean_confidence", "label": "Mean Confidence"},
+        {"id": "rule_count", "label": "Valid Rule Count"},
+    ],
 }
 
 OBJECTIVE_KEYWORDS: dict[str, tuple[str, ...]] = {
@@ -58,6 +65,7 @@ OBJECTIVE_KEYWORDS: dict[str, tuple[str, ...]] = {
     "time_series": ("time series", "time-series", "forecast", "future", "temporal", "trend", "weather", "horizon", "daily", "monthly", "over time", "sequence"),
     "anomaly_detection": ("anomaly", "anomalies", "outlier", "outliers", "fraud", "abnormal", "unusual", "rare event", "novelty", "aftershock spike"),
     "dimensionality_reduction": ("dimensionality", "reduce dimension", "pca", "tsne", "t-sne", "umap", "compress", "visualize manifold", "embedding"),
+    "association_rule_mining": ("association", "rule", "basket", "co-occurrence", "cooccurrence", "apriori", "fp-growth", "fpgrowth", "eclat", "frequent itemset", "market basket", "items"),
 }
 
 
@@ -82,7 +90,8 @@ def detect_ml_tasks(
     for task, kws in OBJECTIVE_KEYWORDS.items():
         hits = sum(1 for kw in kws if kw in obj_lower)
         if hits > 0:
-            objective_matches[task] = min(45.0, 22.0 * hits)
+            objective_matches[task] = min(48.0, 26.0 + 16.0 * hits)
+    has_explicit_objective = any(v > 0 for v in objective_matches.values())
 
     candidates: list[dict[str, Any]] = []
 
@@ -111,7 +120,8 @@ def detect_ml_tasks(
 
     # 1. Classification candidate
     if best_cls_target is not None:
-        score = min(96.0, 50.0 + float(best_cls_target.get("score", 40)) * 0.45) + objective_matches["classification"]
+        cls_base = min(92.0, 50.0 + float(best_cls_target.get("score", 40)) * 0.42)
+        score = cls_base + objective_matches["classification"] - (16.0 if (has_explicit_objective and objective_matches["classification"] == 0) else 0.0)
         if imbalance.get("evaluatedColumn") == best_cls_target["column"] and imbalance.get("isSeverelyImbalanced"):
             metric_rec = "pr_auc"
             rationale = f"Supervised classification on '{best_cls_target['column']}' ({best_cls_target.get('uniqueCount')} classes) with severe class imbalance ({imbalance.get('imbalanceRatio')}:1); PR-AUC/F1 recommended."
@@ -122,7 +132,7 @@ def detect_ml_tasks(
             {
                 "task": "classification",
                 "label": "Classification",
-                "score": round(min(99.0, score), 1),
+                "score": round(max(10.0, min(99.0, score)), 1),
                 "recommendedTarget": best_cls_target["column"],
                 "recommendedMetric": metric_rec,
                 "rationale": rationale,
@@ -131,12 +141,13 @@ def detect_ml_tasks(
 
     # 2. Regression candidate
     if best_reg_target is not None:
-        score = min(92.0, 48.0 + float(best_reg_target.get("score", 35)) * 0.45) + objective_matches["regression"]
+        reg_base = min(92.0, 54.0 + float(best_reg_target.get("score", 35)) * 0.42)
+        score = reg_base + objective_matches["regression"] - (16.0 if (has_explicit_objective and objective_matches["regression"] == 0) else 0.0)
         candidates.append(
             {
                 "task": "regression",
                 "label": "Regression",
-                "score": round(min(99.0, score), 1),
+                "score": round(max(10.0, min(99.0, score)), 1),
                 "recommendedTarget": best_reg_target["column"],
                 "recommendedMetric": "r2",
                 "rationale": f"Predict continuous numeric target '{best_reg_target['column']}' across {max(1, len(num_cols) + len(cat_cols) + len(bin_cols) - 1)} features.",
@@ -192,13 +203,12 @@ def detect_ml_tasks(
 
     # 5. Clustering candidate
     if len(num_cols) >= 2 and n_rows >= 15:
-        # Higher default if no obvious supervised target OR many unlabeled numeric measurements
-        clust_base = 74.0 if not potential_targets else 52.0
+        clust_base = 76.0 if not potential_targets else 62.0
         candidates.append(
             {
                 "task": "clustering",
                 "label": "Clustering & Subtype Discovery",
-                "score": round(min(95.0, clust_base + objective_matches["clustering"]), 1),
+                "score": round(min(99.0, clust_base + objective_matches["clustering"]), 1),
                 "recommendedTarget": None,
                 "recommendedMetric": "silhouette",
                 "rationale": f"Discover natural latent groupings across {len(num_cols)} continuous features without target labels.",
@@ -216,6 +226,28 @@ def detect_ml_tasks(
                 "recommendedTarget": best_cls_target["column"] if best_cls_target else None,
                 "recommendedMetric": "trustworthiness",
                 "rationale": f"Compress and visualize {len(num_cols)} features into low-dimensional embeddings (PCA / t-SNE / UMAP).",
+            }
+        )
+
+    # 7. Association Rule Mining candidate
+    n_discrete = len(cat_cols) + len(bin_cols)
+    has_basket_col = any(
+        any(tok in c["name"].lower() for tok in ("item", "basket", "product", "transaction", "symptom", "tag"))
+        for c in profile.get("columns", [])
+    )
+    if (n_discrete >= 3 or has_basket_col or objective_matches["association_rule_mining"] > 0 or len(num_cols) >= 3) and n_rows >= 12:
+        arm_base = 78.0 if (has_basket_col or (n_discrete >= 4 and len(num_cols) <= 1)) else (58.0 if n_discrete >= 3 else 36.0)
+        candidates.append(
+            {
+                "task": "association_rule_mining",
+                "label": "Association Rule Mining",
+                "score": round(min(96.0, arm_base + objective_matches["association_rule_mining"]), 1),
+                "recommendedTarget": None,
+                "recommendedMetric": "mean_lift",
+                "rationale": (
+                    f"Discover frequent co-occurrence IF→THEN rules across {max(n_discrete, len(num_cols))} attributes "
+                    "using Apriori, FP-Growth, and Eclat without needing target labels."
+                ),
             }
         )
 

@@ -430,6 +430,10 @@ def extract_primary_score(metrics: dict[str, Any], task_type: str, primary_metri
         "davies_bouldin": "daviesBouldinIndex",
         "trustworthiness": "trustworthiness",
         "explained_variance": "explainedVariance",
+        "mean_lift": "meanLift",
+        "max_lift": "maxLift",
+        "mean_confidence": "meanConfidence",
+        "rule_count": "ruleCount",
     }
     if task_type == "anomaly_detection" and primary_metric == "silhouette":
         return float(metrics.get("scoreContrast") or 0.0), True
@@ -437,11 +441,10 @@ def extract_primary_score(metrics: dict[str, Any], task_type: str, primary_metri
     mkey = key_map.get(primary_metric, primary_metric)
     val = metrics.get(mkey)
     if val is None:
-        # Sensible fallback key if selected metric unavailable (e.g. unlabeled anomaly or single-class ROC)
         fallback_order = (
             ["f1Weighted", "accuracy", "rocAuc"]
             if task_type == "classification"
-            else (["r2", "rmse"] if task_type in {"regression", "time_series"} else (["scoreContrast", "f1Score", "prAuc"] if task_type == "anomaly_detection" else ["trustworthiness", "explainedVariance", "silhouetteScore"]))
+            else (["r2", "rmse"] if task_type in {"regression", "time_series"} else (["scoreContrast", "f1Score", "prAuc"] if task_type == "anomaly_detection" else (["meanLift", "meanConfidence", "ruleCount"] if task_type == "association_rule_mining" else ["trustworthiness", "explainedVariance", "silhouetteScore"])))
         )
         for fk in fallback_order:
             if metrics.get(fk) is not None:
@@ -520,6 +523,23 @@ def select_best_model_recommendation(
     cv_std = winner.get("cvStd")
     stability_label = "High Stability" if (cv_std is not None and cv_std < 0.04) else ("Moderate Stability" if (cv_std is not None and cv_std < 0.1) else "Evaluated on Single/Small Split")
 
+    runner_up = next((c for c in ordered[1:] if c["algorithm"] != winner["algorithm"]), None)
+    tradeoff_summary = None
+    if close_ties and runner_up:
+        w_ms = winner.get("trainingDurationMs", 0)
+        r_ms = runner_up.get("trainingDurationMs", 0)
+        speed_note = "faster" if w_ms <= r_ms else f"{w_ms - r_ms} ms slower"
+        interp_note = (
+            "more transparent and directly interpretable"
+            if (winner.get("interpretable") and not runner_up.get("interpretable"))
+            else ("slightly more complex" if (not winner.get("interpretable") and runner_up.get("interpretable")) else "similarly expressive")
+        )
+        tradeoff_summary = (
+            f"Close performance detected between {winner['algorithmLabel']} ({primary_metric}={winner_test}) "
+            f"and {runner_up['algorithmLabel']} ({primary_metric}={runner_up.get('testScore')}). "
+            f"{winner['algorithmLabel']} is {interp_note} and {speed_note} to fit ({w_ms} ms vs {r_ms} ms)."
+        )
+
     reason = (
         f"{winner['algorithmLabel']} achieved the strongest validation profile "
         f"({primary_metric.upper()}: test={winner_test if winner_test is not None else 'N/A'}, "
@@ -546,7 +566,18 @@ def select_best_model_recommendation(
             "advantages": winner.get("advantages", []),
             "limitations": limitations,
             "reason": reason,
+            "closeContest": bool(close_ties),
             "closeTies": [c["algorithmLabel"] for c in close_ties[:3]],
+            "tradeoffSummary": tradeoff_summary,
+            "runnerUp": {
+                "algorithm": runner_up["algorithm"],
+                "algorithmLabel": runner_up["algorithmLabel"],
+                "testScore": runner_up.get("testScore"),
+                "validationScore": runner_up.get("validationScore"),
+                "cvStd": runner_up.get("cvStd"),
+                "interpretable": runner_up.get("interpretable"),
+                "trainingDurationMs": runner_up.get("trainingDurationMs", 0),
+            } if runner_up else None,
             "disclaimer": "Model superiority is cohort- and metric-specific; no single estimator is universally optimal across external distributions.",
         }
     )

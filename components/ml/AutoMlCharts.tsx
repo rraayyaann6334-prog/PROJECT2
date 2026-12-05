@@ -512,6 +512,51 @@ export default function AutoMlCharts({ taskType, model, leaderboard, primaryMetr
           )}
         </div>
       )}
+
+      {taskType === 'association_rule_mining' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {charts.rulesScatter && charts.rulesScatter.length > 0 && (
+            <SvgScatterPlot
+              title="ASSOCIATION RULES: SUPPORT VS CONFIDENCE"
+              subtitle={`${metrics.ruleCount ?? charts.rulesScatter.length} Rules • Mean Lift = ${metrics.meanLift ?? '—'}`}
+              xLabel="Support"
+              yLabel="Confidence"
+              points={charts.rulesScatter.map((r: any) => ({
+                x: r.x,
+                y: r.y,
+                highlight: Number(r.lift || 1) >= (metrics.meanLift || 1.2),
+              }))}
+            />
+          )}
+          {Array.isArray(charts.topRules) && charts.topRules.length > 0 && (
+            <div className="bg-white border border-neutral-200 rounded-xl p-4 overflow-x-auto">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#0A0A0A] mb-2">
+                TOP DISCOVERED ASSOCIATION RULES (BY LIFT)
+              </div>
+              <table className="w-full text-left font-mono text-[11px]">
+                <thead className="bg-[#0A0A0A] text-white">
+                  <tr>
+                    <th className="p-2">Rule (Antecedent → Consequent)</th>
+                    <th className="p-2">Support</th>
+                    <th className="p-2">Conf</th>
+                    <th className="p-2">Lift</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-200">
+                  {charts.topRules.slice(0, 10).map((r: any, i: number) => (
+                    <tr key={i}>
+                      <td className="p-2 text-[#0A0A0A] font-medium">{r.ruleLabel}</td>
+                      <td className="p-2">{(Number(r.support) * 100).toFixed(1)}%</td>
+                      <td className="p-2">{(Number(r.confidence) * 100).toFixed(1)}%</td>
+                      <td className="p-2 font-bold">{Number(r.lift).toFixed(2)}×</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

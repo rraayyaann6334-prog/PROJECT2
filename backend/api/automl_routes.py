@@ -10,11 +10,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 from backend.automl.anomaly_detection import train_anomaly_suite
+from backend.automl.association_rules import train_association_rule_suite
 from backend.automl.capabilities import dumps_safe, sanitize_for_json
 from backend.automl.classification import train_classification_suite
 from backend.automl.clustering import train_clustering_suite
 from backend.automl.dataset_profiler import load_dataset, profile_dataset
 from backend.automl.dimensionality_reduction import train_dim_reduction_suite
+from backend.automl.experiment_tracker import log_experiment_optional
 from backend.automl.model_evaluation import select_best_model_recommendation
 from backend.automl.model_registry import save_model_artifact
 from backend.automl.preprocessing import prepare_feature_frame
@@ -62,6 +64,9 @@ def run_automl_training_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
     optuna_trials = int(pre_opts.get("optunaTrials", 6 if compute_budget != "fast" else 3))
     max_time_per_model = int(pre_opts.get("maxTimePerModelSec", 20))
     n_clusters = pre_opts.get("nClusters")
+    manual_hyperparams = payload.get("manualHyperparameters") or pre_opts.get("manualHyperparameters") or {}
+    validation_strategy = str(payload.get("validationStrategy") or pre_opts.get("validationStrategy") or "auto")
+    training_mode = str(payload.get("trainingMode") or ("manual" if selected_algorithms else "auto"))
 
     def progress_cb(pct: int, stage: str, status: str = "running") -> None:
         _write_progress(
@@ -121,10 +126,13 @@ def run_automl_training_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
         train_cfg = {
             **pre_plan,
             "kFolds": k_folds,
-            "optunaTrials": optuna_trials,
+            "optunaTrials": 1 if manual_hyperparams else optuna_trials,
             "maxTimePerModelSec": max_time_per_model,
             "enableSmote": enable_smote if enable_smote is not None else bool(profile.get("imbalance", {}).get("isImbalanced", False)),
             "flamlBudgetSec": 5 if compute_budget != "fast" else 3,
+            "manualHyperparameters": manual_hyperparams,
+            "validationStrategy": validation_strategy,
+            "trainingMode": training_mode,
             **({"nClusters": int(n_clusters)} if n_clusters else {}),
         }
 
@@ -201,6 +209,14 @@ def run_automl_training_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
                 preprocessing_cfg=train_cfg,
                 progress_cb=progress_cb,
             )
+        elif task_type == "association_rule_mining":
+            trained_models, split_meta = train_association_rule_suite(
+                df=df,
+                algorithms=chosen_algos,
+                primary_metric=primary_metric,
+                preprocessing_cfg=train_cfg,
+                progress_cb=progress_cb,
+            )
         else:
             raise ValueError(f"Unsupported taskType: {task_type}")
 
@@ -269,12 +285,22 @@ def run_automl_training_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
             leaderboard=serializable_models,
         )
 
+        tracking_status = log_experiment_optional(
+            job_id=job_id,
+            dataset_name=dataset_name,
+            task_type=task_type,
+            primary_metric=primary_metric,
+            best_recommendation=best_rec,
+            artifact_dir=artifact_dir,
+        )
+
         final_result = sanitize_for_json(
             {
                 "jobId": job_id,
                 "status": "completed",
                 "progressPct": 100,
                 "currentStage": "AutoML pipeline completed cleanly",
+                "trainingMode": training_mode,
                 "taskType": task_type,
                 "targetColumn": target_col,
                 "primaryMetric": primary_metric,
@@ -286,6 +312,7 @@ def run_automl_training_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
                 "bestRecommendation": best_rec,
                 "leaderboard": serializable_models,
                 "report": report,
+                "experimentTracking": tracking_status,
                 "completedAt": datetime.now(timezone.utc).isoformat(),
             }
         )

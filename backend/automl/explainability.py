@@ -10,6 +10,7 @@ from sklearn.inspection import permutation_importance
 from .capabilities import sanitize_for_json, try_import
 
 shap_mod, _, _ = try_import("shap")
+lime_mod, _, _ = try_import("lime")
 
 
 def compute_supervised_explanations(
@@ -109,12 +110,17 @@ def compute_supervised_explanations(
 
         # Tree-based models -> TreeExplainer
         tree_algos = {
-            "decision_tree_classifier", "random_forest_classifier", "gradient_boosting_classifier",
+            "decision_tree_classifier", "random_forest_classifier", "extra_trees_classifier",
+            "hist_gradient_boosting_classifier", "gradient_boosting_classifier",
             "xgboost_classifier", "lightgbm_classifier", "catboost_classifier",
-            "decision_tree_regressor", "random_forest_regressor", "gradient_boosting_regressor",
+            "decision_tree_regressor", "random_forest_regressor", "extra_trees_regressor",
+            "hist_gradient_boosting_regressor", "gradient_boosting_regressor",
             "xgboost_regressor", "lightgbm_regressor", "catboost_regressor",
         }
-        linear_algos = {"logistic_regression", "linear_regression", "ridge_regression", "lasso_regression", "elastic_net"}
+        linear_algos = {
+            "logistic_regression", "sgd_classifier",
+            "linear_regression", "ridge_regression", "lasso_regression", "elastic_net", "sgd_regressor", "linear_svr",
+        }
 
         if algo_id in tree_algos:
             try:

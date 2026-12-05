@@ -115,6 +115,8 @@ async function dispatch(
   // AutoML routes
   } else if (s0 === 'automl' && s1 === 'capabilities' && slug.length === 2 && method === 'GET') {
     response = await automl.getCapabilities();
+  } else if (s0 === 'automl' && s1 === 'algorithms' && slug.length === 2 && method === 'GET') {
+    response = await automl.getAlgorithmCatalog();
   } else if (s0 === 'automl' && s1 === 'analyze' && slug.length === 2 && method === 'POST') {
     response = await automl.analyzeDataset(req);
   } else if (s0 === 'automl' && s1 === 'jobs' && slug.length === 2) {

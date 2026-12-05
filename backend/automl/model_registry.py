@@ -77,7 +77,7 @@ def predict_from_artifact(
     # Time-series forecasting uses future horizon inference directly if no future dates table provided
     if task_type == "time_series":
         steps = max(1, min(180, int(horizon_steps)))
-        if algo == "ml_lag_forecasting" and isinstance(pipeline, dict):
+        if isinstance(pipeline, dict) and "regressor" in pipeline:
             reg = pipeline["regressor"]
             max_lag = int(pipeline["max_lag"])
             history = list(pipeline["tail"])
@@ -85,7 +85,11 @@ def predict_from_artifact(
             for h in range(steps):
                 win = np.asarray(history[-max_lag:], dtype=float)
                 lags = list(win[::-1])
-                x_row = np.asarray([lags + [float(np.mean(win)), float(np.std(win)), 1.0, float(h % 7), float((h % 365) + 1)]], dtype=float)
+                expected_n = getattr(reg, "n_features_in_", len(lags) + 5)
+                if expected_n == len(lags):
+                    x_row = np.asarray([lags], dtype=float)
+                else:
+                    x_row = np.asarray([lags + [float(np.mean(win)), float(np.std(win)), 1.0, float(h % 7), float((h % 365) + 1)]], dtype=float)
                 yhat = float(reg.predict(x_row)[0])
                 preds.append({"step": h + 1, "prediction": round(yhat, 4)})
                 history.append(yhat)
@@ -184,6 +188,20 @@ def predict_from_artifact(
             {"row": i + 1, "prediction": f"({coords[i, 0]:.3f}, {coords[i, 1] if coords.shape[1] > 1 else 0.0:.3f})"}
             for i in range(min(200, len(coords)))
         ]
+    elif task_type == "association_rule_mining":
+        rules = pipeline.get("rules", []) if isinstance(pipeline, dict) else []
+        return sanitize_for_json(
+            {
+                "taskType": task_type,
+                "algorithm": algo,
+                "rowCount": len(rules),
+                "predictions": [
+                    {"row": i + 1, "prediction": r.get("ruleLabel"), "confidence": r.get("confidence"), "lift": r.get("lift")}
+                    for i, r in enumerate(rules[:200])
+                ],
+                "outputCsvPath": output_csv_path,
+            }
+        )
     else:
         raise ValueError(f"Unsupported taskType: {task_type}")
 

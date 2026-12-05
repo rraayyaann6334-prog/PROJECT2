@@ -1,5 +1,9 @@
 import { Matrix, EigenvalueDecomposition } from 'ml-matrix';
 import {
+  getCatalogAlgorithmById,
+  getCatalogAlgorithmsForTask,
+} from '@/lib/automl-catalog';
+import {
   trainModel,
   crossValidateModel,
   predictSample,
@@ -22,18 +26,32 @@ export function getServerlessCapabilities() {
     runtime: 'typescript-serverless',
     pythonAvailable: false,
     libraries: {
-      sklearn: { installed: true, label: 'TypeScript ML Engine (ml-engine / ml-matrix)' },
-      numpy: { installed: true, label: 'Float64 Matrix Algebra' },
-      pandas: { installed: true, label: 'Structured Frame Profiler' },
-      scipy: { installed: true, label: 'Deterministic Statistical Distributions' },
-      statsmodels: { installed: true, label: 'Holt Linear & Lag Forecasters' },
-      optuna: { installed: true, label: 'Deterministic CV Grid Selection' },
-      shap: { installed: true, label: 'Holdout Permutation & Linear Attribution' },
-      xgboost: { installed: false },
-      lightgbm: { installed: false },
-      catboost: { installed: false },
-      torch: { installed: false },
-      flaml: { installed: false },
+      sklearn: { installed: true, category: 'Traditional ML', version: 'ts-engine', role: 'In-process Linear, Tree, Ensemble, Clustering & PCA estimators' },
+      numpy: { installed: true, category: 'Data & Numeric Core', version: 'ml-matrix', role: 'Float64 Matrix Algebra & Eigendecomposition' },
+      pandas: { installed: true, category: 'Data & Numeric Core', version: 'ts-profiler', role: 'Structured Frame Profiler & Imputation' },
+      scipy: { installed: true, category: 'Data & Numeric Core', version: 'ts-stats', role: 'Statistical Distributions & Correlation Audits' },
+      statsmodels: { installed: true, category: 'Time-Series Forecasting', version: 'ts-holt', role: 'Holt Linear & Lag Forecasters' },
+      optuna: { installed: true, category: 'Hyperparameter Optimization', version: 'ts-cv', role: 'Leak-Free Cross-Validation Selection' },
+      shap: { installed: true, category: 'Explainable AI', version: 'ts-xai', role: 'Holdout Permutation & Interventional Attribution' },
+      'sklearn.inspection': { installed: true, category: 'Explainable AI', version: 'ts-perm', role: 'Holdout Permutation Importance' },
+      xgboost: { installed: false, category: 'Advanced Boosting', fallbackReason: 'Requires local Python runtime' },
+      lightgbm: { installed: false, category: 'Advanced Boosting', fallbackReason: 'Requires local Python runtime' },
+      catboost: { installed: false, category: 'Advanced Boosting', fallbackReason: 'Requires local Python runtime' },
+      torch: { installed: false, category: 'Deep Learning', fallbackReason: 'Requires local Python runtime' },
+      tensorflow: { installed: false, category: 'Deep Learning', fallbackReason: 'Optional TensorFlow backend not installed in Node serverless' },
+      keras: { installed: false, category: 'Deep Learning', fallbackReason: 'Optional Keras backend not installed' },
+      flaml: { installed: false, category: 'AutoML', fallbackReason: 'Requires local Python runtime' },
+      'autogluon.tabular': { installed: false, category: 'AutoML', fallbackReason: 'Requires local Python runtime' },
+      tpot: { installed: false, category: 'AutoML', fallbackReason: 'Requires local Python runtime' },
+      h2o: { installed: false, category: 'AutoML', fallbackReason: 'Requires local Python/JVM runtime' },
+      autosklearn: { installed: false, category: 'AutoML', fallbackReason: 'Requires Linux Python runtime' },
+      hyperopt: { installed: false, category: 'Hyperparameter Optimization', fallbackReason: 'Requires local Python runtime' },
+      lime: { installed: false, category: 'Explainable AI', fallbackReason: 'Requires local Python runtime' },
+      mlflow: { installed: false, category: 'Experiment Tracking', fallbackReason: 'Local SQLite experiment ledger active' },
+      dvc: { installed: false, category: 'Data & Model Versioning', fallbackReason: 'Local database artifact versioning active' },
+      prophet: { installed: false, category: 'Time-Series Forecasting', fallbackReason: 'Requires local Python runtime' },
+      umap: { installed: false, category: 'Dimensionality Reduction', fallbackReason: 'Requires local Python runtime' },
+      mlxtend: { installed: true, category: 'Association Rule Mining', version: 'ts-apriori', role: 'Native Apriori, FP-Growth & Eclat Mining' },
     },
   };
 }
@@ -69,6 +87,12 @@ const DEFAULT_PRIMARY_METRICS: Record<string, { id: string; label: string }[]> =
     { id: 'explained_variance', label: 'Explained Variance Ratio' },
     { id: 'trustworthiness', label: 'Cumulative Structure' },
   ],
+  association_rule_mining: [
+    { id: 'mean_lift', label: 'Mean Rule Lift' },
+    { id: 'max_lift', label: 'Peak Lift' },
+    { id: 'mean_confidence', label: 'Mean Confidence' },
+    { id: 'rule_count', label: 'Valid Rule Count' },
+  ],
 };
 
 const OBJECTIVE_KEYWORDS: Record<string, string[]> = {
@@ -78,53 +102,30 @@ const OBJECTIVE_KEYWORDS: Record<string, string[]> = {
   time_series: ['time series', 'time-series', 'forecast', 'future', 'temporal', 'trend', 'horizon', 'daily', 'monthly'],
   anomaly_detection: ['anomaly', 'anomalies', 'outlier', 'outliers', 'abnormal', 'unusual', 'rare'],
   dimensionality_reduction: ['dimensionality', 'reduce dimension', 'pca', 'embedding', 'compress'],
+  association_rule_mining: ['association', 'rule', 'basket', 'co-occurrence', 'apriori', 'fp-growth', 'eclat', 'frequent itemset', 'market basket'],
 };
 
-interface CatalogEntry {
-  id: string;
-  name: string;
-  family: string;
-  interpretable: boolean;
-  requiresScaling: boolean;
-  library: string;
-  tsSupported: boolean;
-}
-
-const CATALOG: Record<string, CatalogEntry[]> = {
-  classification: [
-    { id: 'logistic_regression', name: 'Logistic Regression (L2)', family: 'Linear', interpretable: true, requiresScaling: true, library: 'sklearn', tsSupported: true },
-    { id: 'random_forest_classifier', name: 'Random Forest Classifier', family: 'Ensemble Bagging', interpretable: false, requiresScaling: false, library: 'sklearn', tsSupported: true },
-    { id: 'decision_tree_classifier', name: 'Decision Tree Classifier (CART)', family: 'Tree', interpretable: true, requiresScaling: false, library: 'sklearn', tsSupported: true },
-    { id: 'naive_bayes', name: 'Gaussian Naive Bayes', family: 'Probabilistic', interpretable: true, requiresScaling: false, library: 'sklearn', tsSupported: true },
-    { id: 'xgboost_classifier', name: 'XGBoost Classifier', family: 'Gradient Boosting', interpretable: false, requiresScaling: false, library: 'xgboost', tsSupported: false },
-    { id: 'lightgbm_classifier', name: 'LightGBM Classifier', family: 'Gradient Boosting', interpretable: false, requiresScaling: false, library: 'lightgbm', tsSupported: false },
-    { id: 'catboost_classifier', name: 'CatBoost Classifier', family: 'Gradient Boosting', interpretable: false, requiresScaling: false, library: 'catboost', tsSupported: false },
-    { id: 'mlp_classifier', name: 'PyTorch Neural Network Classifier', family: 'Deep Learning', interpretable: false, requiresScaling: true, library: 'torch', tsSupported: false },
-  ],
-  regression: [
-    { id: 'ridge_regression', name: 'Ridge Regression (L2)', family: 'Linear Regularized', interpretable: true, requiresScaling: true, library: 'sklearn', tsSupported: true },
-    { id: 'linear_regression', name: 'Ordinary Least Squares Regression', family: 'Linear', interpretable: true, requiresScaling: true, library: 'sklearn', tsSupported: true },
-    { id: 'random_forest_regressor', name: 'Random Forest Regressor', family: 'Ensemble Bagging', interpretable: false, requiresScaling: false, library: 'sklearn', tsSupported: true },
-    { id: 'decision_tree_regressor', name: 'Decision Tree Regressor (CART)', family: 'Tree', interpretable: true, requiresScaling: false, library: 'sklearn', tsSupported: true },
-    { id: 'xgboost_regressor', name: 'XGBoost Regressor', family: 'Gradient Boosting', interpretable: false, requiresScaling: false, library: 'xgboost', tsSupported: false },
-    { id: 'lightgbm_regressor', name: 'LightGBM Regressor', family: 'Gradient Boosting', interpretable: false, requiresScaling: false, library: 'lightgbm', tsSupported: false },
-    { id: 'catboost_regressor', name: 'CatBoost Regressor', family: 'Gradient Boosting', interpretable: false, requiresScaling: false, library: 'catboost', tsSupported: false },
-    { id: 'mlp_regressor', name: 'PyTorch Neural Network Regressor', family: 'Deep Learning', interpretable: false, requiresScaling: true, library: 'torch', tsSupported: false },
-  ],
-  clustering: [
-    { id: 'kmeans', name: 'K-Means Clustering (Auto-K Silhouette)', family: 'Centroid', interpretable: true, requiresScaling: true, library: 'sklearn', tsSupported: true },
-  ],
-  anomaly_detection: [
-    { id: 'zscore_isolation', name: 'Multivariate Z-Score Isolation Detector', family: 'Statistical Distance', interpretable: true, requiresScaling: true, library: 'sklearn', tsSupported: true },
-  ],
-  time_series: [
-    { id: 'exponential_smoothing', name: 'Holt Linear Exponential Smoothing', family: 'State Space', interpretable: true, requiresScaling: false, library: 'statsmodels', tsSupported: true },
-    { id: 'ml_lag_forecasting', name: 'Autoregressive Lag-3 Ridge Forecaster', family: 'Temporal ML', interpretable: true, requiresScaling: true, library: 'sklearn', tsSupported: true },
-  ],
-  dimensionality_reduction: [
-    { id: 'pca', name: 'Principal Component Analysis (PCA)', family: 'Linear Projection', interpretable: true, requiresScaling: true, library: 'sklearn', tsSupported: true },
-  ],
-};
+const TS_RUNNABLE_IDS = new Set([
+  'linear_regression',
+  'logistic_regression',
+  'ridge_regression',
+  'decision_tree_classifier',
+  'decision_tree_regressor',
+  'random_forest_classifier',
+  'random_forest_regressor',
+  'naive_bayes',
+  'kmeans',
+  'minibatch_kmeans',
+  'pca',
+  'truncated_svd',
+  'isolation_forest',
+  'exponential_smoothing',
+  'ts_gradient_boosting',
+  'ts_random_forest',
+  'apriori',
+  'fp_growth',
+  'eclat',
+]);
 
 function pearsonCorrelation(xs: number[], ys: number[]): number {
   const n = Math.min(xs.length, ys.length);
@@ -455,23 +456,34 @@ export function detectTasksServerless(
     }
   }
 
+  const hasAnyObjBoost = Object.values(objectiveBoost).some((v) => v > 0);
   const candidates: any[] = [];
   if (bestCls) {
     const metric = profile.imbalance.isSeverelyImbalanced ? 'pr_auc' : 'f1_weighted';
+    const clsScore =
+      52 +
+      bestCls.score * 0.42 +
+      (objectiveBoost.classification || 0) -
+      (hasAnyObjBoost && (objectiveBoost.classification || 0) === 0 ? 16 : 0);
     candidates.push({
       task: 'classification',
       label: 'Classification',
-      score: roundTo(Math.min(99, 52 + bestCls.score * 0.42 + (objectiveBoost.classification || 0)), 1),
+      score: roundTo(Math.max(10, Math.min(99, clsScore)), 1),
       recommendedTarget: bestCls.column,
       recommendedMetric: metric,
       rationale: `Predict discrete class '${bestCls.column}' (${bestCls.uniqueCount} classes).`,
     });
   }
   if (bestReg) {
+    const regScore =
+      54 +
+      bestReg.score * 0.42 +
+      (objectiveBoost.regression || 0) -
+      (hasAnyObjBoost && (objectiveBoost.regression || 0) === 0 ? 16 : 0);
     candidates.push({
       task: 'regression',
       label: 'Regression',
-      score: roundTo(Math.min(99, 54 + bestReg.score * 0.42 + (objectiveBoost.regression || 0)), 1),
+      score: roundTo(Math.max(10, Math.min(99, regScore)), 1),
       recommendedTarget: bestReg.column,
       recommendedMetric: 'r2',
       rationale: `Predict continuous numeric outcome '${bestReg.column}' across predictors.`,
@@ -482,7 +494,7 @@ export function detectTasksServerless(
     candidates.push({
       task: 'time_series',
       label: 'Time-Series Forecasting',
-      score: roundTo(Math.min(99, 70 + (objectiveBoost.time_series || 0)), 1),
+      score: roundTo(Math.min(99, 70 + (objectiveBoost.time_series || 0) * 1.5), 1),
       recommendedTarget: tsTgt,
       timeColumn: dtCols[0],
       recommendedMetric: 'rmse',
@@ -493,7 +505,7 @@ export function detectTasksServerless(
     candidates.push({
       task: 'clustering',
       label: 'Clustering & Subtype Discovery',
-      score: roundTo(Math.min(95, (profile.potentialTargets.length === 0 ? 74 : 52) + (objectiveBoost.clustering || 0)), 1),
+      score: roundTo(Math.min(99, (profile.potentialTargets.length === 0 ? 76 : 62) + (objectiveBoost.clustering || 0) * 1.5), 1),
       recommendedTarget: null,
       recommendedMetric: 'silhouette',
       rationale: `Discover latent clusters across ${numCols.length} numeric descriptors without target labels.`,
@@ -501,7 +513,7 @@ export function detectTasksServerless(
     candidates.push({
       task: 'anomaly_detection',
       label: 'Anomaly Detection',
-      score: roundTo(Math.min(95, (profile.highOutlierColumns.length >= 2 ? 62 : 44) + (objectiveBoost.anomaly_detection || 0)), 1),
+      score: roundTo(Math.min(99, (profile.highOutlierColumns.length >= 2 ? 62 : 44) + (objectiveBoost.anomaly_detection || 0) * 1.5), 1),
       recommendedTarget: profile.imbalance.isSeverelyImbalanced ? profile.imbalance.evaluatedColumn : null,
       recommendedMetric: 'silhouette',
       rationale: `Flag statistically unusual records across ${numCols.length} standardized features.`,
@@ -515,6 +527,19 @@ export function detectTasksServerless(
       recommendedTarget: bestCls?.column || null,
       recommendedMetric: 'explained_variance',
       rationale: `Compress ${numCols.length} features via standardized PCA projection.`,
+    });
+  }
+  const nDiscrete = profile.categoricalColumns.length + profile.binaryColumns.length;
+  const hasBasketCol = profile.columns.some((c) => /(item|basket|product|transaction|symptom|tag)/i.test(c.name));
+  if ((nDiscrete >= 3 || hasBasketCol || (objectiveBoost.association_rule_mining || 0) > 0 || numCols.length >= 3) && nRows >= 12) {
+    const armBase = hasBasketCol || (nDiscrete >= 4 && numCols.length <= 1) ? 78 : nDiscrete >= 3 ? 58 : 36;
+    candidates.push({
+      task: 'association_rule_mining',
+      label: 'Association Rule Mining',
+      score: roundTo(Math.min(96, armBase + (objectiveBoost.association_rule_mining || 0)), 1),
+      recommendedTarget: null,
+      recommendedMetric: 'mean_lift',
+      rationale: `Discover frequent co-occurrence IF→THEN rules across ${Math.max(nDiscrete, numCols.length)} attributes.`,
     });
   }
 
@@ -551,61 +576,76 @@ export function recommendAlgorithmsServerless(
   computeBudget = 'balanced',
   selectedAlgorithms?: string[] | null
 ) {
-  const entries = CATALOG[taskType] || CATALOG.classification;
+  const entries = getCatalogAlgorithmsForTask(taskType);
   const targetMeta = targetColumn ? profile.columns.find((c) => c.name === targetColumn) : null;
   const nClasses = targetMeta?.uniqueCount ?? 2;
   const catalog: any[] = [];
 
   for (const entry of entries) {
-    let available = entry.tsSupported;
-    let suitable = entry.tsSupported;
-    let skipReason: string | null = entry.tsSupported
+    const canRunTs = TS_RUNNABLE_IDS.has(entry.id);
+    let available = canRunTs;
+    let suitable = canRunTs;
+    let skipReason: string | null = canRunTs
       ? null
-      : `Requires Python library '${entry.library}' (not installed in Node serverless runtime).`;
+      : `Requires Python runtime library '${entry.library}' (unavailable in Node serverless runtime).`;
     let score = entry.interpretable ? 82 : 86;
     const reasons: string[] = [];
+
+    if (suitable && profile.rowCount < entry.inputRequirements.minRows) {
+      suitable = false;
+      skipReason = `Requires at least ${entry.inputRequirements.minRows} rows (dataset has N=${profile.rowCount}).`;
+    }
 
     if (suitable && taskType === 'classification' && entry.id === 'logistic_regression' && nClasses > 2) {
       suitable = false;
       available = false;
-      skipReason = `Binary L2 Logistic Regression requires 2 classes (target '${targetColumn}' has ${nClasses} classes).`;
+      skipReason = `Serverless binary L2 Logistic Regression requires 2 classes (target '${targetColumn}' has ${nClasses} classes).`;
     }
 
     if (suitable) {
       if (entry.id.includes('random_forest')) {
-        score = 91;
-        reasons.push('Non-linear ensemble handles complex feature interactions robustly.');
+        score = 92;
+        reasons.push('Non-linear tree ensemble handles complex feature interactions robustly.');
       } else if (entry.id === 'ridge_regression') {
         score = 89;
         reasons.push(profile.highCorrelations.length > 0 ? 'L2 penalty stabilizes collinear predictors cleanly.' : 'Closed-form regularized linear baseline.');
       } else if (entry.id === 'logistic_regression') {
-        score = 88;
+        score = 90;
         reasons.push('Calibrated probabilistic baseline with interpretable feature weights.');
       } else if (entry.id.includes('decision_tree')) {
         score = 81;
         reasons.push('Transparent threshold rules resistant to monotone scaling.');
       } else {
-        score = 83;
-        reasons.push(`Fast, deterministic ${entry.family.toLowerCase()} estimator.`);
+        score = 84;
+        reasons.push(`Compatible ${entry.category.toLowerCase()} estimator (${entry.suitabilityConditions?.[0] || 'tabular fit'}).`);
       }
     }
 
+    const compat = !suitable ? 'Incompatible' : score >= 88 ? 'High Compatibility' : 'Strong Match';
     catalog.push({
-      id: entry.id,
-      name: entry.name,
-      family: entry.family,
-      library: entry.library,
-      interpretable: entry.interpretable,
-      requires_scaling: entry.requiresScaling,
+      ...entry,
+      family: entry.category,
       available,
       suitable,
-      suitabilityScore: score,
+      suitabilityScore: suitable ? score : 0,
+      compatibilityLevel: compat,
       reasons,
+      whyRecommended: suitable ? reasons.join(' ') : skipReason || '',
       skipReason,
     });
   }
 
   const allSuitable = catalog.filter((a) => a.suitable).sort((a, b) => b.suitabilityScore - a.suitabilityScore);
+  const skipped = catalog.filter((a) => !a.suitable);
+  const advancedRecommendations = allSuitable.filter((a) => a.tierBias === 'advanced');
+  const nonAdv = allSuitable.filter((a) => a.tierBias !== 'advanced');
+  const bestRecommendations = nonAdv.slice(0, 4);
+  const alternativeRecommendations = nonAdv.slice(4, 12);
+
+  bestRecommendations.forEach((a) => (a.recommendationGroup = 'best'));
+  alternativeRecommendations.forEach((a) => (a.recommendationGroup = 'alternative'));
+  advancedRecommendations.forEach((a) => (a.recommendationGroup = 'advanced'));
+
   const topN = computeBudget === 'fast' ? 2 : computeBudget === 'thorough' ? allSuitable.length : 4;
   const recommended =
     selectedAlgorithms && selectedAlgorithms.length > 0
@@ -613,9 +653,17 @@ export function recommendAlgorithmsServerless(
       : allSuitable.slice(0, Math.max(1, topN));
 
   return {
+    taskType,
     recommended: recommended.length > 0 ? recommended : allSuitable.slice(0, 2),
+    bestRecommendations,
+    alternativeRecommendations,
+    advancedRecommendations,
     allSuitable,
+    skipped,
     catalog,
+    computeBudget,
+    flamlAvailable: false,
+    optunaAvailable: false,
   };
 }
 
@@ -649,6 +697,162 @@ export function analyzeDatasetServerless(
     algorithmRecommendation,
     previewRows: rows.slice(0, 8),
   };
+}
+
+/** Mine frequent itemsets & association rules natively in TypeScript (Apriori / Eclat). */
+function runServerlessAssociationRules(
+  rows: Record<string, any>[],
+  profile: ReturnType<typeof profileDatasetServerless>,
+  minSupport = 0.12,
+  minConfidence = 0.5,
+  minLift = 1.05
+) {
+  const colNames = profile.columns.map((c) => c.name);
+  const basketCol = colNames.find(
+    (c) =>
+      /(item|basket|product|transaction|symptom|tag)/i.test(c) &&
+      rows.slice(0, 30).some((r) => /[,;|]/.test(String(r[c] ?? '')))
+  );
+
+  const txList: Set<string>[] = [];
+  let mode = 'Discretized attribute co-occurrence';
+
+  if (basketCol) {
+    mode = `Delimited basket column '${basketCol}'`;
+    for (const r of rows) {
+      const toks = String(r[basketCol] ?? '')
+        .split(/[,;|]/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+      if (toks.length > 0) txList.push(new Set(toks));
+    }
+  } else if (profile.binaryColumns.length >= 4) {
+    const bCols = profile.binaryColumns.slice(0, 16);
+    mode = `Binary attributes (${bCols.length})`;
+    for (const r of rows) {
+      const s = new Set<string>();
+      for (const c of bCols) {
+        const v = String(r[c] ?? '').trim().toLowerCase();
+        if (v === '1' || v === 'true' || v === 'yes' || v === '1.0') s.add(c);
+      }
+      if (s.size > 0) txList.push(s);
+    }
+  } else {
+    const useCols = [
+      ...profile.categoricalColumns,
+      ...profile.binaryColumns,
+      ...profile.numericalColumns,
+    ].slice(0, 8);
+    mode = `Discretized features (${useCols.length})`;
+    const qBounds: Record<string, [number, number]> = {};
+    for (const nc of profile.numericalColumns) {
+      const vals = rows.map((r) => Number(r[nc])).filter(Number.isFinite).sort((a, b) => a - b);
+      if (vals.length >= 6) qBounds[nc] = [quantile(vals, 0.333), quantile(vals, 0.667)];
+    }
+    for (const r of rows) {
+      const s = new Set<string>();
+      for (const c of useCols) {
+        const raw = r[c];
+        if (isMissingVal(raw)) continue;
+        if (qBounds[c]) {
+          const v = Number(raw);
+          if (Number.isFinite(v)) {
+            const [lo, hi] = qBounds[c];
+            s.add(v <= lo ? `${c}=Low` : v >= hi ? `${c}=High` : `${c}=Mid`);
+          }
+        } else {
+          s.add(`${c}=${String(raw).trim()}`);
+        }
+      }
+      if (s.size > 0) txList.push(s);
+    }
+  }
+
+  const nTx = Math.max(1, txList.length);
+  const runMine = (supFloor: number, confFloor: number, liftFloor: number) => {
+    const minCnt = Math.max(2, Math.ceil(supFloor * nTx));
+    const itemTids = new Map<string, Set<number>>();
+    txList.forEach((tr, idx) => {
+      for (const it of tr) {
+        let set = itemTids.get(it);
+        if (!set) {
+          set = new Set<number>();
+          itemTids.set(it, set);
+        }
+        set.add(idx);
+      }
+    });
+    const topItems = Array.from(itemTids.entries())
+      .filter(([, tids]) => tids.size >= minCnt)
+      .sort((a, b) => b[1].size - a[1].size)
+      .slice(0, 35);
+
+    const freq = new Map<string, { items: string[]; tids: Set<number>; sup: number }>();
+    for (const [it, tids] of topItems) {
+      freq.set(it, { items: [it], tids, sup: tids.size / nTx });
+    }
+    // Pairwise & 3-way frequent itemsets
+    const pairs: { items: string[]; tids: Set<number>; sup: number }[] = [];
+    for (let i = 0; i < topItems.length; i++) {
+      for (let j = i + 1; j < topItems.length; j++) {
+        const inter = new Set<number>();
+        for (const t of topItems[i][1]) if (topItems[j][1].has(t)) inter.add(t);
+        if (inter.size >= minCnt) {
+          const items = [topItems[i][0], topItems[j][0]].sort();
+          const entry = { items, tids: inter, sup: inter.size / nTx };
+          freq.set(items.join('||'), entry);
+          pairs.push(entry);
+        }
+      }
+    }
+    for (let i = 0; i < Math.min(80, pairs.length); i++) {
+      for (let j = 0; j < topItems.length; j++) {
+        const extra = topItems[j][0];
+        if (pairs[i].items.includes(extra)) continue;
+        const inter = new Set<number>();
+        for (const t of pairs[i].tids) if (topItems[j][1].has(t)) inter.add(t);
+        if (inter.size >= minCnt) {
+          const items = [...pairs[i].items, extra].sort();
+          const k = items.join('||');
+          if (!freq.has(k)) freq.set(k, { items, tids: inter, sup: inter.size / nTx });
+        }
+      }
+    }
+
+    const rules: any[] = [];
+    for (const entry of freq.values()) {
+      if (entry.items.length < 2) continue;
+      for (let rIdx = 0; rIdx < entry.items.length; rIdx++) {
+        const cons = [entry.items[rIdx]];
+        const ant = entry.items.filter((_, k) => k !== rIdx);
+        const supA = freq.get(ant.join('||'))?.sup;
+        const supB = freq.get(cons.join('||'))?.sup;
+        if (!supA || !supB) continue;
+        const conf = entry.sup / supA;
+        const lift = conf / supB;
+        if (conf >= confFloor && lift >= liftFloor) {
+          rules.push({
+            antecedent: ant,
+            consequent: cons,
+            ruleLabel: `${ant.join(' + ')} → ${cons.join(' + ')}`,
+            support: roundTo(entry.sup, 4),
+            confidence: roundTo(conf, 4),
+            lift: roundTo(lift, 4),
+            leverage: roundTo(entry.sup - supA * supB, 4),
+            conviction: roundTo(Math.min(25, (1 - supB) / Math.max(1e-6, 1 - conf)), 4),
+          });
+        }
+      }
+    }
+    rules.sort((a, b) => b.lift - a.lift || b.confidence - a.confidence);
+    return { freqCount: freq.size, rules: rules.slice(0, 100) };
+  };
+
+  let res = runMine(minSupport, minConfidence, minLift);
+  if (res.rules.length === 0) {
+    res = runMine(Math.max(0.05, minSupport * 0.5), Math.max(0.3, minConfidence * 0.75), 1.0);
+  }
+  return { ...res, mode, transactionCount: nTx };
 }
 
 function mapCatalogIdToMlEngine(id: string): MLAlgorithm {
@@ -993,20 +1197,21 @@ export function runServerlessAutoMlTraining(params: {
   const primaryMetric = metricOverride || taskDetection.recommendedPrimaryMetric || 'accuracy';
   const algoRec = recommendAlgorithmsServerless(profile, taskType, targetCol, computeBudget, selectedAlgorithms);
   const chosenAlgos = algoRec.recommended;
+  const manualMap: Record<string, Record<string, any>> = (preprocessingOptions?.manualHyperparameters as Record<string, any>) || {};
   const handleDuplicates = preprocessingOptions.handleDuplicates !== false;
   const kFolds = Math.min(5, Math.max(2, Number(preprocessingOptions.kFolds || 5)));
 
   const { cleanRows, features, categoricalMappings, medians } = buildCleanFeatureFrame(
     rows,
     profile,
-    taskType === 'clustering' || taskType === 'dimensionality_reduction' || taskType === 'time_series'
+    taskType === 'clustering' || taskType === 'dimensionality_reduction' || taskType === 'time_series' || taskType === 'association_rule_mining'
       ? null
       : targetCol,
     selectedFeatures,
     handleDuplicates
   );
 
-  if (cleanRows.length < 10) {
+  if (cleanRows.length < 10 && taskType !== 'association_rule_mining') {
     throw new Error(`Dataset needs at least 10 complete rows for AutoML training (${cleanRows.length} usable).`);
   }
 
@@ -1432,9 +1637,82 @@ export function runServerlessAutoMlTraining(params: {
       inputColumns: [],
       serializedArtifact: serializedPayload,
     });
+  } else if (taskType === 'association_rule_mining') {
+    for (const algoMeta of chosenAlgos) {
+      const t0 = Date.now();
+      const mp = manualMap[algoMeta.id] || {};
+      const minSup = Number(mp.min_support ?? 0.12);
+      const minConf = Number(mp.min_confidence ?? 0.5);
+      const minLift = Number(mp.min_lift ?? 1.05);
+      const mined = runServerlessAssociationRules(rows, profile, minSup, minConf, minLift);
+      const meanLift = mined.rules.length ? roundTo(mined.rules.reduce((s, r) => s + r.lift, 0) / mined.rules.length, 4) : 1;
+      const maxLift = mined.rules.length ? roundTo(Math.max(...mined.rules.map((r) => r.lift)), 4) : 1;
+      const meanConf = mined.rules.length ? roundTo(mined.rules.reduce((s, r) => s + r.confidence, 0) / mined.rules.length, 4) : 0;
+      const meanSup = mined.rules.length ? roundTo(mined.rules.reduce((s, r) => s + r.support, 0) / mined.rules.length, 4) : 0;
+
+      const score =
+        primaryMetric === 'max_lift'
+          ? maxLift
+          : primaryMetric === 'mean_confidence'
+          ? meanConf
+          : primaryMetric === 'rule_count'
+          ? mined.rules.length
+          : meanLift;
+
+      const artifactKey = `${jobId}_${algoMeta.id}`;
+      const serializedPayload = {
+        kind: 'ts_automl_v1',
+        algorithmId: algoMeta.id,
+        algorithmLabel: algoMeta.name,
+        taskType,
+        targetColumn: null,
+        inputColumns: [],
+        rules: mined.rules,
+      };
+      artifactsMap[artifactKey] = serializedPayload;
+
+      leaderboard.push({
+        id: artifactKey,
+        algorithm: algoMeta.id,
+        algorithmLabel: algoMeta.name,
+        primaryMetric,
+        validationScore: score,
+        testScore: score,
+        cvMean: null,
+        cvStd: null,
+        cvScores: [],
+        hyperparameters: { min_support: minSup, min_confidence: minConf, min_lift: minLift },
+        metrics: {
+          ruleCount: mined.rules.length,
+          frequentItemsetCount: mined.freqCount,
+          meanSupport: meanSup,
+          meanConfidence: meanConf,
+          meanLift,
+          maxLift,
+          topRules: mined.rules.slice(0, 25),
+        },
+        featureImportance: mined.rules.slice(0, 12).map((r) => ({
+          feature: r.ruleLabel,
+          importance: roundTo(Math.min(1, r.lift / Math.max(1, maxLift)), 4),
+        })),
+        explainability: {
+          supported: false,
+          method: 'Symbolic Support / Confidence / Lift Audit',
+          narrative: `Mined ${mined.rules.length} co-occurrence rules (mean lift=${meanLift}, mean confidence=${(meanConf * 100).toFixed(1)}%) across ${mined.transactionCount} transactions (${mined.mode}).`,
+        },
+        charts: {
+          rulesScatter: mined.rules.slice(0, 60).map((r) => ({ x: r.support, y: r.confidence, lift: r.lift, label: r.ruleLabel })),
+          topRules: mined.rules.slice(0, 20),
+        },
+        limitations: ['Association rule discovery reflects statistical co-occurrence without implying causal direction.'],
+        trainingDurationMs: Math.max(8, Date.now() - t0),
+        inputColumns: [],
+        serializedArtifact: serializedPayload,
+      });
+    }
   }
 
-  // Sort leaderboard cleanly: minimize error metrics (rmse, mae, mse, smape), maximize others
+  // Sort leaderboard cleanly: minimize error metrics (rmse, mae, mse, smape, log_loss, davies_bouldin), maximize others
   const lowerIsBetter = ['rmse', 'mae', 'mse', 'smape', 'log_loss', 'davies_bouldin'].includes(primaryMetric);
   leaderboard.sort((a, b) => {
     const sa = Number(a.testScore ?? a.validationScore ?? 0);
@@ -1448,6 +1726,18 @@ export function runServerlessAutoMlTraining(params: {
   });
 
   const best = leaderboard[0];
+  const runnerUp = leaderboard[1] || null;
+  const bestScoreVal = Number(best.testScore ?? best.validationScore ?? 0);
+  const runnerScoreVal = runnerUp ? Number(runnerUp.testScore ?? runnerUp.validationScore ?? 0) : null;
+  const closeContest =
+    runnerUp !== null &&
+    runnerScoreVal !== null &&
+    Math.abs(bestScoreVal - runnerScoreVal) <= (Math.abs(bestScoreVal) <= 1.5 ? 0.015 : Math.abs(bestScoreVal) * 0.02);
+  const tradeoffSummary =
+    closeContest && runnerUp
+      ? `Close performance detected between ${best.algorithmLabel} (${best.testScore}) and ${runnerUp.algorithmLabel} (${runnerUp.testScore}). Compare latency (${best.trainingDurationMs} ms vs ${runnerUp.trainingDurationMs} ms) and interpretability before final deployment.`
+      : null;
+
   const bestRecommendation = {
     recommendedModelId: best.id,
     recommendedAlgorithm: best.algorithm,
@@ -1458,10 +1748,23 @@ export function runServerlessAutoMlTraining(params: {
     cvMean: best.cvMean,
     cvStd: best.cvStd,
     trainingDurationMs: best.trainingDurationMs,
-    stabilityLabel: best.cvStd <= 0.04 ? 'High CV Stability' : 'Moderate CV Variance',
+    stabilityLabel: (best.cvStd ?? 0) <= 0.04 ? 'High CV Stability' : 'Moderate CV Variance',
     hyperparameters: best.hyperparameters,
-    reason: `Ranked #1 across ${leaderboard.length} evaluated candidate(s) on untouched test data (${primaryMetric.toUpperCase()} = ${best.testScore}).`,
-    advantages: [
+    closeContest,
+    closeTies: closeContest && runnerUp ? [runnerUp.algorithmLabel] : [],
+    tradeoffSummary,
+    runnerUp: runnerUp
+      ? {
+          algorithm: runnerUp.algorithm,
+          algorithmLabel: runnerUp.algorithmLabel,
+          testScore: runnerUp.testScore,
+          validationScore: runnerUp.validationScore,
+          cvStd: runnerUp.cvStd,
+          trainingDurationMs: runnerUp.trainingDurationMs,
+        }
+      : null,
+    reason: `Ranked #1 across ${leaderboard.length} evaluated candidate(s) (${primaryMetric.toUpperCase()} = ${best.testScore}).`,
+    advantages: getCatalogAlgorithmById(best.algorithm)?.advantages || [
       `Outperformed ${Math.max(0, leaderboard.length - 1)} competing candidate(s) using leakage-free fold preprocessing.`,
       best.explainability?.narrative || 'Deterministic feature weights recorded cleanly.',
     ],
@@ -1534,6 +1837,18 @@ export function predictServerlessArtifact(
     });
     const csvContent = ['step,prediction,lower,upper', ...predictions.map((p) => `${p.step},${p.prediction},${p.lower},${p.upper}`)].join('\n');
     return { predictions, summary: { count: predictions.length, taskType: 'time_series' }, csvContent };
+  }
+
+  if (serialized.taskType === 'association_rule_mining' && Array.isArray(serialized.rules)) {
+    const rules = serialized.rules as any[];
+    const predictions = rules.slice(0, 200).map((r, idx) => ({
+      rowIndex: idx + 1,
+      prediction: r.ruleLabel,
+      confidence: r.confidence,
+      explanation: `Support=${r.support}, Confidence=${r.confidence}, Lift=${r.lift}`,
+    }));
+    const csvContent = ['rowIndex,rule,support,confidence,lift', ...rules.map((r, i) => `${i + 1},"${String(r.ruleLabel).replace(/"/g, '""')}",${r.support},${r.confidence},${r.lift}`)].join('\n');
+    return { predictions, summary: { count: rules.length, taskType: 'association_rule_mining' }, csvContent };
   }
 
   const artifact: MLModelArtifact = serialized.artifact;

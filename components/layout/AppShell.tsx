@@ -103,7 +103,7 @@ export default function AppShell({ children }: AppShellProps) {
               <span>AutoML Recommendation Engine</span>
             </div>
             <p className="text-[10px] text-neutral-500 mt-1 leading-relaxed">
-              42-algorithm engine, Optuna tuning, SHAP XAI &amp; model comparison.
+              89-algorithm 13-category engine, Optuna tuning, SHAP XAI &amp; model comparison.
             </p>
           </Link>
         </div>

@@ -109,7 +109,7 @@ export default function LandingPage() {
       num: '04',
       title: 'AutoML Studio & Model Recommendation',
       description:
-        'Automated dataset profiling, multi-task detection, 42-algorithm suitability recommendation, Optuna hyperparameter optimization, SHAP explainability, and 13-section PDF reports.',
+        'Automated dataset profiling, multi-task detection, 89-algorithm (13-category) suitability recommendation, Optuna hyperparameter optimization, SHAP explainability, and 13-section PDF reports.',
       icon: Sparkles,
       href: '/automl',
     },

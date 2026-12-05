@@ -41,6 +41,12 @@ export default function ExplainabilityPanel({ model }: ExplainabilityPanelProps)
         </span>
       </div>
 
+      {explain.supported === false && (
+        <div className="p-3 rounded-xl bg-neutral-100 border border-neutral-300 text-[11px] font-mono text-neutral-700">
+          SHAP / LIME surrogate attributions are automatically disabled for this model family ({explain.method || 'Unsupervised/Manifold'}); only mathematically supported structural attributions are shown.
+        </div>
+      )}
+
       {explain.narrative && (
         <div className="p-3.5 rounded-xl bg-[#FAFAFA] border border-neutral-200 text-xs font-mono text-neutral-700 leading-relaxed flex items-start gap-2.5">
           <Sparkles className="w-4 h-4 text-[#0A0A0A] shrink-0 mt-0.5" />

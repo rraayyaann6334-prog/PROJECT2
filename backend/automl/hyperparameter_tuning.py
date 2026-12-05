@@ -115,6 +115,26 @@ def suggest_hyperparameters(trial: Any, algo_id: str) -> dict[str, Any]:
         }
     if algo_id in {"ridge_regression", "lasso_regression"}:
         return {"alpha": trial.suggest_float("alpha", 1e-3, 50.0, log=True)}
+    if algo_id in {"sgd_classifier", "sgd_regressor"}:
+        return {"alpha": trial.suggest_float("alpha", 1e-5, 0.05, log=True)}
+    if algo_id in {"extra_trees_classifier", "extra_trees_regressor"}:
+        return {
+            "n_estimators": trial.suggest_int("n_estimators", 60, 180, step=40),
+            "max_depth": trial.suggest_int("max_depth", 4, 20),
+        }
+    if algo_id in {"hist_gradient_boosting_classifier", "hist_gradient_boosting_regressor"}:
+        return {
+            "max_iter": trial.suggest_int("max_iter", 60, 180, step=40),
+            "learning_rate": trial.suggest_float("learning_rate", 0.03, 0.25, log=True),
+        }
+    if algo_id in {"bagging_classifier", "bagging_regressor", "adaboost_regressor"}:
+        return {"n_estimators": trial.suggest_int("n_estimators", 25, 100, step=25)}
+    if algo_id in {"linear_svc", "linear_svr"}:
+        return {"C": trial.suggest_float("C", 0.05, 15.0, log=True)}
+    if algo_id in {"multinomial_nb", "bernoulli_nb", "complement_nb"}:
+        return {"alpha": trial.suggest_float("alpha", 0.05, 3.0, log=True)}
+    if algo_id == "radius_neighbors_classifier" or algo_id == "radius_neighbors_regressor":
+        return {"radius": trial.suggest_float("radius", 1.5, 10.0)}
     if algo_id == "elastic_net":
         return {
             "alpha": trial.suggest_float("alpha", 1e-3, 20.0, log=True),
@@ -171,7 +191,13 @@ def tune_estimator_with_optuna(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run leakage-free Optuna TPE hyperparameter optimization inside CV folds."""
     default_params: dict[str, Any] = {}
-    if optuna_mod is None or n_trials <= 1 or algo_id in {"linear_regression", "naive_bayes", "mlp_classifier", "mlp_regressor"}:
+    if optuna_mod is None or n_trials <= 1 or algo_id in {
+        "linear_regression", "naive_bayes", "mlp_classifier", "mlp_regressor",
+        "cnn_classifier", "cnn_regressor", "rnn_classifier", "lstm_classifier",
+        "lstm_regressor", "gru_classifier", "transformer_classifier", "transformer_regressor",
+        "gaussian_process_classifier", "gaussian_process_regressor",
+        "voting_classifier", "voting_regressor", "stacking_classifier", "stacking_regressor",
+    }:
         return default_params, {"tuningEngine": "default", "trialsRun": 1}
 
     scoring = map_cv_scoring(task_type, primary_metric, is_binary)

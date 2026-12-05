@@ -1,4 +1,4 @@
-"""Anomaly Detection trainer (Isolation Forest, LOF, One-Class SVM, PyTorch Autoencoder)."""
+"""Anomaly Detection trainer (Isolation Forest, LOF, One-Class SVM, Elliptic Envelope, PyTorch Autoencoder)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from sklearn.covariance import EllipticEnvelope
 from sklearn.ensemble import IsolationForest
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.pipeline import Pipeline
@@ -45,16 +46,17 @@ def train_anomaly_suite(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Train anomaly detectors, evaluating supervised metrics if labels exist else score contrast."""
     cfg = preprocessing_cfg or {}
+    manual_map: dict[str, dict[str, Any]] = cfg.get("manualHyperparameters") or {}
     y_bin, inferred_contam = _infer_binary_ground_truth(y_raw)
-    contam = float(cfg.get("contamination", inferred_contam))
-    contam = max(0.005, min(0.3, contam))
+    base_contam = float(cfg.get("contamination", inferred_contam))
+    base_contam = max(0.005, min(0.3, base_contam))
 
     pre = build_preprocessor(
         numeric_features=numeric_features,
         categorical_features=categorical_features,
         scale_numeric=True,
         use_robust_scaler=(cfg.get("scalerStrategy") == "robust"),
-        clip_outliers=False,  # CRITICAL: Never clip outliers when the objective is anomaly detection!
+        clip_outliers=False,
     )
     X_scaled = pre.fit_transform(X)
     feat_names = list(pre.get_feature_names_out()) if hasattr(pre, "get_feature_names_out") else list(X.columns)
@@ -68,41 +70,51 @@ def train_anomaly_suite(
             progress_cb(45 + int((idx / total_algos) * 40), f"Fitting {algo['name']} ({idx + 1}/{total_algos})")
         t0 = time.time()
         try:
+            mp = manual_map.get(aid, {})
+            contam = max(0.005, min(0.35, float(mp.get("contamination", base_contam))))
             hyperparams: dict[str, Any] = {"contamination": round(contam, 4)}
             est: Any = None
 
             if aid == "isolation_forest":
-                est = IsolationForest(n_estimators=150, contamination=contam, random_state=42, n_jobs=1)
+                n_est = int(mp.get("n_estimators", 150))
+                est = IsolationForest(n_estimators=n_est, contamination=contam, random_state=42, n_jobs=1)
                 preds = est.fit_predict(X_scaled)
-                # Higher score = MORE anomalous
                 anom_scores = -est.decision_function(X_scaled)
+                hyperparams["n_estimators"] = n_est
                 pros = ["Linear/sublinear O(N log N) random tree isolation", "Requires no distance scaling assumptions"]
-                cons = ["Axis-aligned random splits can dilute signal in very sparse high-D noise"]
+                cons = ["Axis-aligned random cuts dilute subtle correlated subspace anomalies"]
             elif aid == "local_outlier_factor":
-                n_nbrs = max(10, min(25, len(X_scaled) // 4))
+                n_nbrs = int(mp.get("n_neighbors", max(10, min(25, len(X_scaled) // 4))))
                 est = LocalOutlierFactor(n_neighbors=n_nbrs, contamination=contam, novelty=True)
                 est.fit(X_scaled)
                 preds = est.predict(X_scaled)
                 anom_scores = -est.decision_function(X_scaled)
                 hyperparams["n_neighbors"] = n_nbrs
-                pros = ["Detects local density pockets where global thresholds fail", "novelty=True supports new unseen sample prediction"]
+                pros = ["Detects local density pockets missed by global thresholds", "novelty=True supports new unseen sample prediction"]
                 cons = ["Pairwise neighbor search slower on very large N"]
             elif aid == "one_class_svm":
-                nu = max(0.01, min(0.45, contam))
+                nu = max(0.01, min(0.45, float(mp.get("nu", contam))))
                 est = OneClassSVM(kernel="rbf", nu=nu, gamma="scale")
                 preds = est.fit_predict(X_scaled)
                 anom_scores = -est.decision_function(X_scaled)
                 hyperparams["nu"] = round(nu, 4)
                 pros = ["Smooth non-linear RBF enclosing boundary around normal manifold", "Principled support vector margin"]
                 cons = ["Sensitive to contamination parameter nu and kernel scaling"]
+            elif aid == "elliptic_envelope":
+                est = EllipticEnvelope(contamination=contam, random_state=42)
+                preds = est.fit_predict(X_scaled)
+                anom_scores = -est.decision_function(X_scaled)
+                pros = ["Exact MCD Mahalanobis ellipse captures correlated multivariate tail shifts"]
+                cons = ["Assumes predominantly unimodal Gaussian feature cloud"]
             elif aid == "autoencoder_anomaly" and torch_mod is not None:
-                est = TorchAutoencoder(contamination=contam, epochs=40, random_state=42)
+                ep = int(mp.get("epochs", 40))
+                est = TorchAutoencoder(contamination=contam, epochs=ep, random_state=42)
                 est.fit(X_scaled)
                 preds = est.predict(X_scaled)
                 anom_scores = -est.decision_function(X_scaled)
-                hyperparams["epochs"] = 40
+                hyperparams["epochs"] = ep
                 pros = ["Captures complex multi-feature non-linear correlations via PyTorch bottleneck", "Flags records violating learned joint manifold structure"]
-                cons = ["Requires standardized continuous inputs & N >= 80 for stable weights"]
+                cons = ["Requires standardized continuous inputs & N >= 60"]
             else:
                 continue
 
@@ -112,7 +124,6 @@ def train_anomaly_suite(
             primary_val, _ = extract_primary_score(metrics, "anomaly_detection", eff_metric)
             pipe = Pipeline([("preprocessor", pre), ("model", est)])
 
-            # Compute univariate z-score shift between flagged anomalies & normal observations for interpretable feature drivers
             norm_mask = is_anom == 0
             anom_mask = is_anom == 1
             feat_drivers: list[dict[str, Any]] = []
@@ -140,7 +151,7 @@ def train_anomaly_suite(
                     "id": aid,
                     "algorithm": aid,
                     "algorithmLabel": algo["name"],
-                    "family": algo["family"],
+                    "family": algo.get("category") or algo.get("family", "Anomaly Detection"),
                     "interpretable": False,
                     "primaryMetric": eff_metric,
                     "validationScore": round(primary_val, 4),
@@ -169,7 +180,7 @@ def train_anomaly_suite(
             "cvStrategy": "Ground-Truth PR-AUC / ROC-AUC" if y_bin is not None else "Score Separation Contrast",
             "trainSize": len(X_scaled),
             "testSize": len(X_scaled),
-            "contaminationUsed": round(contam, 4),
+            "contaminationUsed": round(base_contam, 4),
             "groundTruthEvaluated": y_bin is not None,
         }
     )

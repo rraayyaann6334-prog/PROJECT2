@@ -19,6 +19,7 @@ import {
   predictServerlessArtifact,
   runServerlessAutoMlTraining,
 } from '@/lib/automl-serverless';
+import { getCatalogAlgorithms, getCatalogCategories } from '@/lib/automl-catalog';
 
 function safeJsonParse<T = any>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -45,6 +46,13 @@ function loadDatasetRowsForAutoMl(dataset: any): Record<string, any>[] {
     }
   }
   throw new Error(`Dataset rows for '${dataset.name || dataset.id}' are not loaded on disk.`);
+}
+
+export async function getAlgorithmCatalog() {
+  return NextResponse.json({
+    categories: getCatalogCategories(),
+    algorithms: getCatalogAlgorithms(),
+  });
 }
 
 export async function getCapabilities() {
@@ -186,6 +194,9 @@ export async function startTrainingJob(req: NextRequest) {
       selectedAlgorithms = null,
       selectedFeatures = null,
       preprocessingOptions = {},
+      manualHyperparameters = {},
+      validationStrategy = 'auto',
+      trainingMode = 'auto',
     } = body;
 
     if (!projectId || !datasetId) {
@@ -235,7 +246,12 @@ export async function startTrainingJob(req: NextRequest) {
           computeBudget,
           selectedAlgorithms,
           selectedFeatures,
-          preprocessingOptions,
+          preprocessingOptions: {
+            ...preprocessingOptions,
+            manualHyperparameters,
+            validationStrategy,
+            trainingMode,
+          },
         });
         await persistCompletedAutoMlResult(job, result);
         return NextResponse.json({
@@ -273,6 +289,9 @@ export async function startTrainingJob(req: NextRequest) {
         selectedAlgorithms,
         selectedFeatures,
         preprocessingOptions,
+        manualHyperparameters,
+        validationStrategy,
+        trainingMode,
       });
 
       return NextResponse.json({
@@ -438,6 +457,9 @@ async function persistCompletedAutoMlResult(job: any, result: any) {
         splitMeta: result.splitMeta || {},
       }),
       resultsJson: JSON.stringify({
+        taskType: result.taskType || '',
+        targetColumn: result.targetColumn || null,
+        primaryMetric: result.primaryMetric || '',
         leaderboard: result.leaderboard || [],
         report: result.report || {},
         splitMeta: result.splitMeta || {},
@@ -482,13 +504,21 @@ export async function getJobStatus(
     }
 
     if (job.status === 'completed' || job.status === 'failed') {
+      const parsedResults = safeJsonParse(job.resultsJson, null) as Record<string, any> | null;
       return NextResponse.json({
         ...job,
         profile: safeJsonParse(job.datasetProfileJson, null),
         taskDetection: safeJsonParse(job.taskDetectionJson, null),
         algorithmRecommendation: safeJsonParse(job.recommendationJson, null),
         preprocessingPlan: safeJsonParse(job.preprocessingPlanJson, null),
-        results: safeJsonParse(job.resultsJson, null),
+        results: parsedResults
+          ? {
+              ...parsedResults,
+              taskType: parsedResults.taskType || job.taskType,
+              primaryMetric: parsedResults.primaryMetric || job.primaryMetric,
+              targetColumn: parsedResults.targetColumn ?? job.targetColumn,
+            }
+          : null,
       });
     }
 
@@ -504,6 +534,9 @@ export async function getJobStatus(
         algorithmRecommendation: result.algorithmRecommendation,
         preprocessingPlan: { ...(result.preprocessingPlan || {}), splitMeta: result.splitMeta || {} },
         results: {
+          taskType: result.taskType || job.taskType || '',
+          targetColumn: result.targetColumn ?? job.targetColumn ?? null,
+          primaryMetric: result.primaryMetric || job.primaryMetric || '',
           leaderboard: result.leaderboard || [],
           report: result.report || {},
           splitMeta: result.splitMeta || {},
@@ -584,11 +617,16 @@ export async function predictWithArtifact(
       }
 
       const body = await req.json();
-      const records = Array.isArray(body.records)
+      let records = Array.isArray(body.records)
         ? body.records
         : body.inputValues
         ? [body.inputValues]
         : [];
+      if (records.length === 0 && body.datasetId) {
+        const targetDs = await prisma.dataset.findUnique({ where: { id: String(body.datasetId) } });
+        if (!targetDs) return NextResponse.json({ error: 'Selected dataset not found' }, { status: 404 });
+        records = loadDatasetRowsForAutoMl(targetDs);
+      }
       const horizonSteps = Number(body.horizonSteps || 12);
       return NextResponse.json(predictServerlessArtifact(serializedTs, records, horizonSteps));
     }
@@ -634,17 +672,24 @@ export async function predictWithArtifact(
       }
     } else {
       const body = await req.json();
-      const records = Array.isArray(body.records)
+      let records = Array.isArray(body.records)
         ? body.records
         : body.inputValues
         ? [body.inputValues]
         : undefined;
+      let inputFilePath: string | undefined;
+      if (!records && body.datasetId) {
+        const targetDs = await prisma.dataset.findUnique({ where: { id: String(body.datasetId) } });
+        if (!targetDs) return NextResponse.json({ error: 'Selected dataset not found' }, { status: 404 });
+        inputFilePath = resolveDatasetStoragePath(targetDs.id, targetDs.filePath);
+      }
       const horizonSteps = Number(body.horizonSteps || 12);
 
       try {
         const predRes = await runPythonAutoMlAction('predict', {
           artifactPath: artifact.artifactFilePath,
           records,
+          inputFilePath,
           outputCsvPath: outCsv,
           horizonSteps,
         });
