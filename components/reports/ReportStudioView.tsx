@@ -990,8 +990,8 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
           <div className="text-[11px] font-mono font-semibold text-neutral-500 uppercase tracking-[0.18em] mb-1.5">
             Unified Single-Source Scientific Publication Pipeline
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0A0A0A] tracking-tight flex items-center gap-2.5">
-            <BookOpen className="w-7 h-7 text-[#0A0A0A]" />
+          <h1 className="text-2xl sm:text-4xl font-extrabold text-[#0A0A0A] tracking-tight flex items-center gap-2.5">
+            <BookOpen className="w-6 h-6 sm:w-7 sm:h-7 text-[#0A0A0A] shrink-0" />
             <span>Scientific Report Generator</span>
           </h1>
           <p className="text-sm text-neutral-600 mt-1.5">
@@ -1056,28 +1056,28 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
 
       {/* Status Alerts */}
       {exportNotice && (
-        <div className="no-print bg-neutral-50 border border-neutral-300 border-l-4 border-l-[#0A0A0A] rounded-xl p-3.5 flex items-center justify-between text-xs font-medium text-[#0A0A0A]">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#0A0A0A]" />
-            <span>{exportNotice}</span>
+        <div className="no-print bg-neutral-50 border border-neutral-300 border-l-4 border-l-[#0A0A0A] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[#0A0A0A]">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <CheckCircle2 className="w-4 h-4 text-[#0A0A0A] shrink-0" />
+            <span className="break-words">{exportNotice}</span>
           </div>
           <button
             onClick={() => setExportNotice(null)}
-            className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A]"
+            className="text-[11px] font-medium px-3 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] shrink-0"
           >
             Dismiss
           </button>
         </div>
       )}
       {exportError && (
-        <div className="no-print bg-neutral-100 border border-[#0A0A0A] rounded-xl p-3.5 flex items-center justify-between text-xs font-medium text-[#0A0A0A]">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-[#0A0A0A]" />
-            <span>{exportError}</span>
+        <div className="no-print bg-neutral-100 border border-[#0A0A0A] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[#0A0A0A]">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <AlertTriangle className="w-4 h-4 text-[#0A0A0A] shrink-0" />
+            <span className="break-words">{exportError}</span>
           </div>
           <button
             onClick={() => setExportError(null)}
-            className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A]"
+            className="text-[11px] font-medium px-3 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] shrink-0"
           >
             Dismiss
           </button>
@@ -1205,12 +1205,12 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
 
       {/* ================== STEP 1: PROJECT & DATASET SELECTION ================== */}
       {activeStep === 1 && (
-        <div className="no-print bg-white border border-neutral-200 rounded-2xl p-6 shadow-xs space-y-5">
+        <div className="no-print bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5">
           <h2 className="font-bold text-base uppercase tracking-wider text-[#0A0A0A] border-b border-neutral-200 pb-3">
             Step 1: Research Project &amp; Single-Source Dataset Selection
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+            <div className="min-w-0">
               <label className="block text-xs font-mono font-semibold text-neutral-600 mb-1.5">Research Project:</label>
               <select
                 value={projectId}
@@ -1225,7 +1225,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-mono font-semibold text-neutral-600 mb-1.5">
                 Active Dataset Version (Strict Isolation):
               </label>
@@ -1283,7 +1283,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
       {/* ================== STEP 2: CUSTOMIZE REPORT CONTENTS & METADATA ================== */}
       {activeStep === 2 && (
         <div className="no-print space-y-6">
-          <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-xs space-y-5">
+          <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3">
               <h2 className="font-bold text-base uppercase tracking-wider text-[#0A0A0A]">
                 Step 2: Metadata, Authors &amp; Bibliography
@@ -1350,46 +1350,47 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
               <div className="text-[10px] font-mono font-semibold text-neutral-600 uppercase">
                 Verified References ({referencesList.length}):
               </div>
-              <div className="flex flex-wrap gap-2 mb-2">
+              <div className="flex flex-wrap gap-2 mb-2 max-w-full">
                 {referencesList.map((ref, i) => (
                   <div
                     key={ref.id}
-                    className="px-2.5 py-1 rounded-full bg-[#FAFAFA] border border-neutral-200 text-[11px] flex items-center gap-2"
+                    className="max-w-full min-w-0 px-2.5 py-1.5 rounded-full bg-[#FAFAFA] border border-neutral-200 text-[11px] flex items-center gap-2"
                   >
-                    <span className="truncate max-w-md">{formatCitation(ref, citationStyle, i + 1)}</span>
+                    <span className="truncate min-w-0 flex-1">{formatCitation(ref, citationStyle, i + 1)}</span>
                     <button
                       onClick={() => setReferencesList((prev) => prev.filter((r) => r.id !== ref.id))}
-                      className="text-neutral-400 hover:text-[#0A0A0A]"
+                      className="text-neutral-400 hover:text-[#0A0A0A] shrink-0 p-1"
+                      aria-label="Remove reference"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
                 ))}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
                 <input
                   placeholder="Authors (e.g. Street et al.)"
                   value={newRef.authors || ''}
                   onChange={(e) => setNewRef({ ...newRef, authors: e.target.value })}
-                  className="px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                  className="w-full min-w-0 px-2.5 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
                 />
                 <input
                   placeholder="Year"
                   value={newRef.year || ''}
                   onChange={(e) => setNewRef({ ...newRef, year: e.target.value })}
-                  className="px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                  className="w-full min-w-0 px-2.5 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
                 />
                 <input
                   placeholder="Title"
                   value={newRef.title || ''}
                   onChange={(e) => setNewRef({ ...newRef, title: e.target.value })}
-                  className="px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                  className="w-full min-w-0 px-2.5 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
                 />
                 <input
                   placeholder="Journal"
                   value={newRef.journal || ''}
                   onChange={(e) => setNewRef({ ...newRef, journal: e.target.value })}
-                  className="px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                  className="w-full min-w-0 px-2.5 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
                 />
                 <button
                   type="button"
@@ -1409,7 +1410,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                       setNewRef({ authors: '', year: '2026', title: '', journal: '', doi: '' });
                     }
                   }}
-                  className="px-3.5 py-1.5 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800"
+                  className="sm:col-span-2 lg:col-span-1 min-h-[38px] px-3.5 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800"
                 >
                   + Add Reference
                 </button>
@@ -1471,23 +1472,23 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
             onDeleteConfig={handleDeleteCustomConfiguration}
           />
 
-          <div className="flex justify-between">
+          <div className="flex flex-col sm:flex-row flex-wrap justify-between gap-2">
             <button
               onClick={() => setActiveStep(1)}
-              className="px-4 py-2 rounded-full border border-neutral-300 hover:border-[#0A0A0A] text-xs font-semibold bg-white"
+              className="min-h-[40px] px-4 py-2 rounded-full border border-neutral-300 hover:border-[#0A0A0A] text-xs font-semibold bg-white self-start sm:self-auto"
             >
               ← Back
             </button>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => setActiveStep(5)}
-                className="px-5 py-2.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[#0A0A0A] text-xs font-semibold"
+                className="min-h-[40px] px-5 py-2 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[#0A0A0A] text-xs font-semibold"
               >
                 Jump to Live Preview →
               </button>
               <button
                 onClick={() => setActiveStep(3)}
-                className="px-5 py-2.5 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800"
+                className="min-h-[40px] px-5 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800"
               >
                 Continue to Step 3: Publication Style →
               </button>
@@ -1498,12 +1499,12 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
 
       {/* ================== STEP 3: PUBLICATION STYLE ================== */}
       {activeStep === 3 && (
-        <div className="no-print bg-white border border-neutral-200 rounded-2xl p-6 shadow-xs space-y-5">
+        <div className="no-print bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5">
           <h2 className="font-bold text-base uppercase tracking-wider text-[#0A0A0A] border-b border-neutral-200 pb-3">
             Step 3: Publication Specification, Page Geometry &amp; Citation Format
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-mono font-semibold text-neutral-600 mb-1.5">Journal Specification:</label>
               <select
                 value={template}
@@ -1517,13 +1518,13 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                 <option value="custom">Custom Institutional Format</option>
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-mono font-semibold text-neutral-600 mb-1.5">Page Size &amp; Orientation:</label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
                 <select
                   value={pageSize}
                   onChange={(e) => setPageSize(e.target.value as PageSize)}
-                  className="px-2.5 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-semibold focus:outline-none focus:border-[#0A0A0A]"
+                  className="w-full min-w-0 px-2.5 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-semibold focus:outline-none focus:border-[#0A0A0A]"
                 >
                   <option value="a4">A4 (210×297 mm)</option>
                   <option value="letter">US Letter</option>
@@ -1531,14 +1532,14 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                 <select
                   value={orientation}
                   onChange={(e) => setOrientation(e.target.value as Orientation)}
-                  className="px-2.5 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-semibold focus:outline-none focus:border-[#0A0A0A]"
+                  className="w-full min-w-0 px-2.5 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-semibold focus:outline-none focus:border-[#0A0A0A]"
                 >
                   <option value="portrait">Portrait</option>
                   <option value="landscape">Landscape</option>
                 </select>
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-mono font-semibold text-neutral-600 mb-1.5">Citation Style:</label>
               <select
                 value={citationStyle}
@@ -1577,16 +1578,16 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
             </div>
           </div>
 
-          <div className="flex justify-between pt-2">
+          <div className="flex flex-wrap justify-between gap-2 pt-2">
             <button
               onClick={() => setActiveStep(2)}
-              className="px-4 py-2 rounded-full border border-neutral-300 hover:border-[#0A0A0A] text-xs font-semibold"
+              className="min-h-[40px] px-4 py-2 rounded-full border border-neutral-300 hover:border-[#0A0A0A] text-xs font-semibold"
             >
               ← Back
             </button>
             <button
               onClick={() => setActiveStep(4)}
-              className="px-5 py-2.5 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800"
+              className="min-h-[40px] px-5 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800"
             >
               Continue to Step 4: Consistency Validation →
             </button>
@@ -1642,13 +1643,13 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
 
             {validationReport.missingItemsWarnings.length > 0 && (
               <div className="p-3.5 rounded-xl bg-[#FAFAFA] border border-neutral-300 space-y-1.5 text-xs font-mono text-neutral-800">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold uppercase text-[#0A0A0A]">Completeness Notices:</span>
                   {!formattedAuthors.hasAuthors && (
                     <button
                       type="button"
                       onClick={() => setActiveStep(2)}
-                      className="px-3 py-1 rounded-full bg-[#0A0A0A] text-white text-[10px] font-semibold"
+                      className="min-h-[34px] px-3 py-1 rounded-full bg-[#0A0A0A] text-white text-[10px] font-semibold shrink-0"
                     >
                       + Add Researcher Details
                     </button>
@@ -1738,16 +1739,16 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
               ))}
             </div>
 
-            <div className="flex justify-between pt-2">
+            <div className="flex flex-wrap justify-between gap-2 pt-2">
               <button
                 onClick={() => setActiveStep(3)}
-                className="px-4 py-2 rounded-full border border-neutral-300 hover:border-[#0A0A0A] text-xs font-semibold"
+                className="min-h-[40px] px-4 py-2 rounded-full border border-neutral-300 hover:border-[#0A0A0A] text-xs font-semibold"
               >
                 ← Back
               </button>
               <button
                 onClick={() => setActiveStep(5)}
-                className="px-5 py-2.5 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800"
+                className="min-h-[40px] px-5 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800"
               >
                 Continue to Step 5: Live Report Preview →
               </button>
@@ -1793,7 +1794,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                           )}
                         </div>
                       ) : line.key === 'email' ? (
-                        <div key={line.key} className="text-[11px] font-mono text-neutral-600">
+                        <div key={line.key} className="text-[11px] font-mono text-neutral-600 break-all">
                           {line.value}
                         </div>
                       ) : (
@@ -1877,14 +1878,14 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         ref={stageContainerRef}
         className={
           activeStep === 5
-            ? `bg-white border border-neutral-200 rounded-2xl p-6 sm:p-10 shadow-xs space-y-8 ${fontClass}`
+            ? `bg-white border border-neutral-200 rounded-2xl p-4 sm:p-8 lg:p-10 shadow-xs space-y-8 min-w-0 max-w-full overflow-x-hidden ${fontClass}`
             : 'fixed opacity-0 pointer-events-none -left-[9999px] top-0 w-[900px]'
         }
       >
         {/* 1. TITLE PAGE */}
         {enabledSections['titlePage'] !== false && (
           <div className="border-b-2 border-[#0A0A0A] pb-6 space-y-3 bg-white text-[#0A0A0A]">
-            <div className="flex items-center justify-between text-[10px] font-mono font-bold uppercase text-neutral-600 border-t-2 border-[#0A0A0A] pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono font-bold uppercase text-neutral-600 border-t-2 border-[#0A0A0A] pt-3">
               <span>{template.toUpperCase()} MANUSCRIPT SPECIFICATION</span>
               <span>
                 {researchCategory} • {studyDesign}
@@ -2306,7 +2307,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                           } gap-4 pt-1`}
                         >
                           {Array.isArray(metrics.rocCurve) && metrics.rocCurve.length > 0 && (
-                            <div className="bg-white p-3 rounded-xl border border-neutral-200 flex flex-col items-center">
+                            <div className="bg-white p-3 rounded-xl border border-neutral-200 flex flex-col items-center overflow-x-auto min-w-0">
                               <ROCCurveView rocCurve={metrics.rocCurve} rocAuc={metrics.rocAuc} />
                             </div>
                           )}
@@ -2348,11 +2349,11 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         {/* CHAPTER 7: RESULTS & FIGURE GALLERY */}
         {enabledSections['figures'] !== false && (
           <div className="report-card space-y-5">
-            <div className="flex items-center justify-between border-b-2 border-[#0A0A0A] pb-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0A0A0A] pb-1">
               <h2 className="font-sans font-black text-base uppercase">
                 Chapter 7: Results &amp; Complete Scientific Figure Gallery ({validatedFigures.length} Validated Figures)
               </h2>
-              <span className="text-[10px] font-mono text-neutral-500">SHARED FIGURE STUDIO ENGINE v2.0.0</span>
+              <span className="text-[10px] font-mono text-neutral-500 shrink-0">SHARED FIGURE STUDIO ENGINE v2.0.0</span>
             </div>
 
             {blockedFigures.length > 0 && (
@@ -2404,7 +2405,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                   return (
                     <div
                       key={fig.id}
-                      className="scientific-figure-plate flex flex-col items-center p-5 rounded-xl bg-[#FAFAFA] border border-neutral-300 space-y-3"
+                      className="scientific-figure-plate w-full min-w-0 flex flex-col items-center p-3 sm:p-5 rounded-xl bg-[#FAFAFA] border border-neutral-300 space-y-3 overflow-hidden"
                     >
                       <ElementErrorBoundary fallbackTitle={`Figure ${idx + 1} (${fig.title})`}>
                         <FigureRenderer
@@ -2426,7 +2427,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                       <div className="report-caption w-full max-w-2xl pt-2 border-t border-neutral-200 text-[11px] leading-relaxed text-justify">
                         <strong className="text-[#0A0A0A]">Figure {idx + 1}. </strong>
                         <span>{contentOptions.includeFigureCaptions ? caption : fig.title}</span>
-                        <div className="no-print mt-1 flex items-center justify-between text-[10px] font-mono text-neutral-500">
+                        <div className="no-print mt-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-neutral-500">
                           <span>Registry ID: {fig.id}</span>
                           <Link href={`/projects/${projectId}/figures`} className="underline text-[#0A0A0A] font-semibold">
                             Edit in Figure Studio →

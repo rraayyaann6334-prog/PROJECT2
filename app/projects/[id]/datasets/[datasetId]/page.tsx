@@ -123,12 +123,12 @@ export default function DatasetExplorerPage() {
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>ALL DATASETS</span>
           </Link>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] tracking-tight">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl sm:text-3xl font-extrabold text-[#0A0A0A] tracking-tight break-words">
               {dataset.name}
             </h1>
             {dataset.isCleaned && (
-              <span className="px-2.5 py-0.5 rounded-full bg-[#0A0A0A] text-white font-semibold text-[10px] uppercase">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#0A0A0A] text-white font-semibold text-[10px] uppercase shrink-0">
                 CLEANED VERSION
               </span>
             )}
@@ -170,10 +170,10 @@ export default function DatasetExplorerPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-neutral-200">
+      <div className="flex items-center gap-2 border-b border-neutral-200 max-w-full overflow-x-auto no-scrollbar">
         <button
           onClick={() => setActiveTab('grid')}
-          className={`px-4 py-2.5 font-mono text-xs font-semibold border-b-2 transition-all ${
+          className={`px-4 py-3 font-mono text-xs font-semibold border-b-2 transition-all whitespace-nowrap shrink-0 min-h-[42px] ${
             activeTab === 'grid'
               ? 'border-[#0A0A0A] text-[#0A0A0A] bg-white'
               : 'border-transparent text-neutral-500 hover:text-[#0A0A0A]'
@@ -183,7 +183,7 @@ export default function DatasetExplorerPage() {
         </button>
         <button
           onClick={() => setActiveTab('columns')}
-          className={`px-4 py-2.5 font-mono text-xs font-semibold border-b-2 transition-all ${
+          className={`px-4 py-3 font-mono text-xs font-semibold border-b-2 transition-all whitespace-nowrap shrink-0 min-h-[42px] ${
             activeTab === 'columns'
               ? 'border-[#0A0A0A] text-[#0A0A0A] bg-white'
               : 'border-transparent text-neutral-500 hover:text-[#0A0A0A]'
@@ -193,7 +193,7 @@ export default function DatasetExplorerPage() {
         </button>
         <button
           onClick={() => setActiveTab('quality')}
-          className={`px-4 py-2.5 font-mono text-xs font-semibold border-b-2 transition-all ${
+          className={`px-4 py-3 font-mono text-xs font-semibold border-b-2 transition-all whitespace-nowrap shrink-0 min-h-[42px] ${
             activeTab === 'quality'
               ? 'border-[#0A0A0A] text-[#0A0A0A] bg-white'
               : 'border-transparent text-neutral-500 hover:text-[#0A0A0A]'
@@ -222,22 +222,24 @@ export default function DatasetExplorerPage() {
               />
             </div>
 
-            <div className="flex items-center justify-between sm:justify-end gap-3 text-xs font-mono">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
               <span className="text-neutral-500">
                 Page {page} of {totalPages} ({totalRows} records)
               </span>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <button
                   disabled={page <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="p-1.5 rounded-full border border-neutral-300 bg-white hover:border-[#0A0A0A] disabled:opacity-40"
+                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full border border-neutral-300 bg-white hover:border-[#0A0A0A] disabled:opacity-40"
+                  aria-label="Previous page"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <button
                   disabled={page >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="p-1.5 rounded-full border border-neutral-300 bg-white hover:border-[#0A0A0A] disabled:opacity-40"
+                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full border border-neutral-300 bg-white hover:border-[#0A0A0A] disabled:opacity-40"
+                  aria-label="Next page"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -380,14 +382,14 @@ export default function DatasetExplorerPage() {
                   </div>
                   {col.topCategories && (
                     <div className="space-y-1">
-                      <div className="grid grid-cols-12 text-[9px] font-mono text-neutral-400 font-bold border-b border-neutral-100 pb-0.5">
+                      <div className="grid grid-cols-12 gap-1 text-[9px] font-mono text-neutral-400 font-bold border-b border-neutral-100 pb-0.5">
                         <span className="col-span-5">Category</span>
                         <span className="col-span-2 text-right">N</span>
                         <span className="col-span-2 text-right">%</span>
                         <span className="col-span-3 text-right">Cum %</span>
                       </div>
                       {col.topCategories.map((cat, idx) => (
-                        <div key={idx} className="grid grid-cols-12 text-[11px] font-mono">
+                        <div key={idx} className="grid grid-cols-12 gap-1 text-[11px] font-mono">
                           <span className="col-span-5 text-neutral-700 truncate">{cat.value}</span>
                           <span className="col-span-2 text-right font-bold">{cat.count}</span>
                           <span className="col-span-2 text-right text-neutral-600">{cat.percentage}%</span>
@@ -413,9 +415,9 @@ export default function DatasetExplorerPage() {
 
       {/* TAB 3: DATA QUALITY AUDIT */}
       {activeTab === 'quality' && (
-        <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-xs space-y-6">
-          <div className="flex items-center justify-between border-b border-neutral-200 pb-4">
-            <div>
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-200 pb-4">
+            <div className="min-w-0">
               <h3 className="font-bold text-sm uppercase tracking-wider text-[#0A0A0A]">
                 AUTOMATED DATA INTEGRITY AUDIT
               </h3>
@@ -423,7 +425,7 @@ export default function DatasetExplorerPage() {
                 Evaluates distribution anomalies, missingness rates, and duplicate rows.
               </p>
             </div>
-            <div className="text-right">
+            <div className="text-left sm:text-right shrink-0">
               <span className="text-[10px] font-mono text-neutral-500 uppercase">COMPOSITE SCORE</span>
               <div className="text-3xl font-extrabold text-[#0A0A0A]">
                 {qualityReport.qualityScore ?? 95}/100

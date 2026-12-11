@@ -257,9 +257,9 @@ export default function DeploymentDownloadsPanel({
             <span className="text-[11px] font-bold uppercase text-[#0A0A0A]">
               {isTimeSeries ? 'FORECAST HORIZON INFERENCE' : 'LIVE SINGLE-SAMPLE PIPELINE INFERENCE'}
             </span>
-            <div className="flex items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[11px] font-mono font-semibold cursor-pointer">
-                <Upload className="w-3.5 h-3.5" />
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[11px] font-mono font-semibold cursor-pointer">
+                <Upload className="w-3.5 h-3.5 shrink-0" />
                 <span>Upload CSV/Excel for Batch Predict</span>
                 <input
                   type="file"
@@ -272,7 +272,7 @@ export default function DeploymentDownloadsPanel({
                 type="button"
                 onClick={handleSinglePredict}
                 disabled={batchLoading || !artifactId}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#0A0A0A] text-white text-[11px] font-mono font-semibold hover:bg-neutral-800 disabled:opacity-50"
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#0A0A0A] text-white text-[11px] font-mono font-semibold hover:bg-neutral-800 disabled:opacity-50"
               >
                 <Play className="w-3 h-3" />
                 <span>{batchLoading ? 'Running...' : 'Run Inference'}</span>
@@ -293,7 +293,7 @@ export default function DeploymentDownloadsPanel({
               />
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
               {inputCols.slice(0, 16).map((col) => (
                 <div key={col} className="p-2 rounded-xl bg-[#FAFAFA] border border-neutral-200">
                   <label className="block text-[10px] font-mono font-semibold text-neutral-600 truncate mb-1">
@@ -339,23 +339,23 @@ export default function DeploymentDownloadsPanel({
           )}
 
           {batchResult && (
-            <div className="p-4 rounded-xl bg-[#FAFAFA] border border-neutral-200 space-y-2.5 font-mono text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-[#0A0A0A]">
+            <div className="p-3 sm:p-4 rounded-xl bg-[#FAFAFA] border border-neutral-200 space-y-2.5 font-mono text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-[#0A0A0A] min-w-0 break-words">
                   BATCH PREDICTIONS READY ({batchResult.rowCount} ROWS PROCESSED)
                 </span>
                 {batchResult.csvContent && (
                   <button
                     type="button"
                     onClick={() => downloadCsvString(batchResult.csvContent, `${model.algorithm}_batch_predictions.csv`)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0A0A0A] text-white text-[10px] font-semibold"
+                    className="min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0A0A0A] text-white text-[10px] font-semibold shrink-0"
                   >
                     <Download className="w-3 h-3" />
                     <span>Download Predictions CSV</span>
                   </button>
                 )}
               </div>
-              <div className="max-h-40 overflow-y-auto border border-neutral-200 rounded-lg bg-white">
+              <div className="max-h-40 overflow-x-auto overflow-y-auto border border-neutral-200 rounded-lg bg-white">
                 <table className="w-full text-left text-[11px]">
                   <thead className="bg-neutral-100 border-b border-neutral-200">
                     <tr>
@@ -388,20 +388,20 @@ export default function DeploymentDownloadsPanel({
 
       {/* 13-Section Automatic Scientific Report Preview */}
       {report && Array.isArray(report.sections) && (
-        <div className="bg-white border border-neutral-200 rounded-2xl p-6 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
-            <div>
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-neutral-200">
+            <div className="min-w-0 flex-1">
               <span className="text-[10px] font-mono text-neutral-500 uppercase tracking-widest">
                 SCIENTIFIC REPORT GENERATOR
               </span>
-              <h3 className="font-bold text-sm text-[#0A0A0A] uppercase">
+              <h3 className="font-bold text-sm text-[#0A0A0A] uppercase break-words">
                 {report.title}
               </h3>
             </div>
             <button
               type="button"
               onClick={handleExportPdfReport}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#0A0A0A] text-white text-xs font-mono font-semibold"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#0A0A0A] text-white text-xs font-mono font-semibold shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export PDF</span>

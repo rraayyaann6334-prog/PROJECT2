@@ -215,7 +215,7 @@ export default function AuthorManagerSection({
                     <button
                       type="button"
                       onClick={() => handleSelectCorresponding(idx)}
-                      className={`px-3 py-1 rounded-full text-[10px] font-mono font-medium border transition-colors ${
+                      className={`min-h-[38px] sm:min-h-[32px] px-3.5 py-1.5 rounded-full text-[11px] font-mono font-medium border transition-colors ${
                         author.isCorresponding
                           ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
                           : 'bg-white text-neutral-700 border-neutral-300 hover:border-[#0A0A0A]'
@@ -230,7 +230,7 @@ export default function AuthorManagerSection({
                       disabled={isFirst}
                       title="Move author up"
                       aria-label={`Move author ${idx + 1} up`}
-                      className="p-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] disabled:opacity-35 transition-colors"
+                      className="min-h-[38px] min-w-[38px] sm:min-h-[32px] sm:min-w-[32px] inline-flex items-center justify-center rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] disabled:opacity-35 transition-colors"
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
                     </button>
@@ -241,7 +241,7 @@ export default function AuthorManagerSection({
                       disabled={isLast}
                       title="Move author down"
                       aria-label={`Move author ${idx + 1} down`}
-                      className="p-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] disabled:opacity-35 transition-colors"
+                      className="min-h-[38px] min-w-[38px] sm:min-h-[32px] sm:min-w-[32px] inline-flex items-center justify-center rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] disabled:opacity-35 transition-colors"
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
                     </button>
@@ -252,7 +252,7 @@ export default function AuthorManagerSection({
                         onClick={() => handleRemove(idx)}
                         title="Remove author"
                         aria-label={`Remove author ${idx + 1}`}
-                        className="p-1.5 rounded-full bg-white text-neutral-600 border border-neutral-300 hover:border-[#0A0A0A] hover:text-[#0A0A0A] transition-colors"
+                        className="min-h-[38px] min-w-[38px] sm:min-h-[32px] sm:min-w-[32px] inline-flex items-center justify-center rounded-full bg-white text-neutral-600 border border-neutral-300 hover:border-[#0A0A0A] hover:text-[#0A0A0A] transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -387,14 +387,14 @@ export default function AuthorManagerSection({
 
           {/* Email display preference + Live Manuscript Byline Preview */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-neutral-200">
-            <label className="inline-flex items-center gap-2 text-xs font-mono text-neutral-700 cursor-pointer select-none">
+            <label className="inline-flex items-start sm:items-center gap-2 text-xs font-mono text-neutral-700 cursor-pointer select-none min-w-0">
               <input
                 type="checkbox"
                 checked={showAuthorEmail}
                 onChange={(e) => onToggleShowEmail(e.target.checked)}
-                className="accent-[#0A0A0A]"
+                className="accent-[#0A0A0A] mt-0.5 sm:mt-0 shrink-0"
               />
-              <Mail className="w-3.5 h-3.5 text-neutral-500" />
+              <Mail className="w-3.5 h-3.5 text-neutral-500 shrink-0 mt-0.5 sm:mt-0" />
               <span>Display researcher email addresses on manuscript cover & exports</span>
             </label>
           </div>
@@ -418,11 +418,11 @@ export default function AuthorManagerSection({
                           )}
                         </div>
                       ) : line.key === 'email' ? (
-                        <div key={line.key} className="text-[11px] font-mono text-neutral-600">
+                        <div key={line.key} className="text-[11px] font-mono text-neutral-600 break-all min-w-0">
                           {line.value}
                         </div>
                       ) : (
-                        <div key={line.key} className="text-[11px] text-neutral-700">
+                        <div key={line.key} className="text-[11px] text-neutral-700 break-words min-w-0">
                           {line.value}
                         </div>
                       )

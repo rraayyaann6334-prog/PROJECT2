@@ -159,7 +159,7 @@ export default function AIChatWorkspace({
     loadAiStatus();
     loadProjects();
     loadConversations('');
-    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       setSidebarOpen(false);
     }
   }, []);
@@ -228,7 +228,7 @@ export default function AIChatWorkspace({
         };
       });
       setMessages(loadedMsgs);
-      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
         setSidebarOpen(false);
       }
     } catch {}
@@ -593,11 +593,11 @@ export default function AIChatWorkspace({
   };
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] w-full overflow-hidden bg-[#FAFAFA] text-[#0A0A0A]">
-      {/* Mobile Sidebar Backdrop */}
+    <div className="flex h-[calc(100dvh-3.5rem)] sm:h-[calc(100dvh-4rem)] w-full overflow-hidden bg-[#FAFAFA] text-[#0A0A0A] min-w-0">
+      {/* Mobile / Tablet Sidebar Backdrop */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 bg-black/40 z-30 md:hidden"
+          className="fixed inset-0 bg-black/40 z-30 lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
@@ -605,8 +605,8 @@ export default function AIChatWorkspace({
       {/* Left Conversation History Drawer */}
       <aside
         className={`${
-          sidebarOpen ? 'translate-x-0 w-72' : '-translate-x-full w-0 md:w-0 overflow-hidden'
-        } fixed md:static inset-y-0 left-0 top-16 md:top-0 z-40 bg-white border-r border-neutral-200 flex flex-col transition-all duration-150 shrink-0`}
+          sidebarOpen ? 'translate-x-0 w-[85vw] max-w-[288px] lg:w-72' : '-translate-x-full w-0 overflow-hidden'
+        } fixed lg:static inset-y-0 left-0 top-14 sm:top-16 lg:top-0 z-40 bg-white border-r border-neutral-200 flex flex-col transition-all duration-150 shrink-0`}
       >
         <div className="p-3.5 border-b border-neutral-200 space-y-2.5 bg-white">
           <button
@@ -689,7 +689,7 @@ export default function AIChatWorkspace({
                         </div>
                       </div>
                       <div
-                        className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="flex items-center gap-0.5 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity shrink-0"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
@@ -698,16 +698,18 @@ export default function AIChatWorkspace({
                             setRenameText(c.title);
                           }}
                           title="Rename conversation"
-                          className={`p-1 ${isActive ? 'hover:text-neutral-300' : 'hover:text-[#0A0A0A]'}`}
+                          aria-label="Rename conversation"
+                          className={`min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg ${isActive ? 'hover:text-neutral-300' : 'hover:text-[#0A0A0A]'}`}
                         >
-                          <Edit2 className="w-3 h-3" />
+                          <Edit2 className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => handleDeleteConversation(c.id)}
                           title="Delete conversation"
-                          className={`p-1 ${isActive ? 'hover:text-neutral-300' : 'hover:text-[#0A0A0A]'}`}
+                          aria-label="Delete conversation"
+                          className={`min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg ${isActive ? 'hover:text-neutral-300' : 'hover:text-[#0A0A0A]'}`}
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -729,18 +731,19 @@ export default function AIChatWorkspace({
       <div className="flex-1 flex flex-col min-w-0 h-full">
         {/* Top Mode & Context Bar */}
         <div className="bg-white border-b border-neutral-200 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen((v) => !v)}
-              className="p-2 rounded-full bg-[#FAFAFA] border border-neutral-200 hover:border-[#0A0A0A] transition-colors"
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full bg-[#FAFAFA] border border-neutral-200 hover:border-[#0A0A0A] transition-colors shrink-0"
               title="Toggle conversation history"
+              aria-label="Toggle conversation history"
             >
               <PanelLeft className="w-4 h-4" />
             </button>
 
             {/* Three Operating Modes */}
-            <div className="flex items-center rounded-full border border-neutral-200 bg-[#FAFAFA] p-0.5">
+            <div className="flex items-center rounded-full border border-neutral-200 bg-[#FAFAFA] p-0.5 shrink-0">
               {(
                 [
                   { id: 'general', label: 'General AI', icon: Sparkles },
@@ -755,26 +758,29 @@ export default function AIChatWorkspace({
                     key={m.id}
                     type="button"
                     onClick={() => setMode(m.id)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-colors ${
+                    title={m.label}
+                    aria-label={m.label}
+                    className={`min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-colors ${
                       active
                         ? 'bg-[#0A0A0A] text-white'
                         : 'text-neutral-600 hover:text-[#0A0A0A]'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" />
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span className="hidden sm:inline">{m.label}</span>
                   </button>
                 );
               })}
             </div>
 
-            {/* Active Project Selector */}
-            <div className="flex items-center gap-1.5">
+            {/* Active Project & Dataset Selectors */}
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
               <select
                 value={selectedProjectId}
                 onChange={(e) => setSelectedProjectId(e.target.value)}
-                className="px-3 py-1.5 rounded-full bg-[#FAFAFA] border border-neutral-200 text-[11px] font-mono font-semibold max-w-[180px] focus:outline-none focus:border-[#0A0A0A]"
+                className="px-3 py-1.5 rounded-full bg-[#FAFAFA] border border-neutral-200 text-[11px] font-mono font-semibold max-w-[155px] sm:max-w-[180px] min-w-0 focus:outline-none focus:border-[#0A0A0A]"
                 title="Active research project context"
+                aria-label="Active research project"
               >
                 <option value="">No Project (General)</option>
                 {projects.map((p) => (
@@ -788,8 +794,9 @@ export default function AIChatWorkspace({
                 <select
                   value={selectedDatasetId}
                   onChange={(e) => setSelectedDatasetId(e.target.value)}
-                  className="hidden lg:block px-3 py-1.5 rounded-full bg-white border border-neutral-200 text-[11px] font-mono max-w-[160px] focus:outline-none focus:border-[#0A0A0A]"
+                  className="px-3 py-1.5 rounded-full bg-white border border-neutral-200 text-[11px] font-mono max-w-[140px] sm:max-w-[160px] min-w-0 focus:outline-none focus:border-[#0A0A0A]"
                   title="Active dataset"
+                  aria-label="Active dataset"
                 >
                   {activeProject.datasets.map((d: any) => (
                     <option key={d.id} value={d.id}>
@@ -871,9 +878,9 @@ export default function AIChatWorkspace({
             </div>
 
             {docError && (
-              <div className="p-2.5 rounded-xl bg-neutral-100 border border-[#0A0A0A] text-[11px] font-mono text-[#0A0A0A] flex justify-between">
-                <span>{docError}</span>
-                <button onClick={() => setDocError(null)} className="font-bold">✕</button>
+              <div className="p-2.5 rounded-xl bg-neutral-100 border border-[#0A0A0A] text-[11px] font-mono text-[#0A0A0A] flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 flex-1 break-words">{docError}</span>
+                <button onClick={() => setDocError(null)} className="font-bold px-2 py-1 shrink-0" aria-label="Dismiss error">✕</button>
               </div>
             )}
 
@@ -954,7 +961,7 @@ export default function AIChatWorkspace({
                 return (
                   <div
                     key={msg.id}
-                    className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
+                    className={`w-full min-w-0 flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
                   >
                     <div className="flex flex-wrap items-center gap-2 mb-1.5 text-[10px] font-mono text-neutral-500">
                       <span className="font-semibold text-[#0A0A0A] uppercase">
@@ -969,14 +976,14 @@ export default function AIChatWorkspace({
                     </div>
 
                     <div
-                      className={`p-4 sm:p-5 text-xs sm:text-[13px] rounded-2xl border select-text ${
+                      className={`p-3.5 sm:p-5 text-xs sm:text-[13px] rounded-2xl border select-text min-w-0 ${
                         isUser
-                          ? 'bg-[#0A0A0A] text-white border-[#0A0A0A] shadow-sm max-w-[90%] sm:max-w-2xl'
+                          ? 'bg-[#0A0A0A] text-white border-[#0A0A0A] shadow-sm max-w-[92%] sm:max-w-2xl'
                           : 'bg-white text-[#0A0A0A] border-neutral-200 shadow-xs w-full'
                       }`}
                     >
                       {editingMsgId === msg.id ? (
-                        <div className="space-y-2 min-w-[260px] sm:min-w-[420px]">
+                        <div className="space-y-2 w-full max-w-full min-w-0 sm:min-w-[420px]">
                           <textarea
                             value={editingText}
                             onChange={(e) => setEditingText(e.target.value)}
@@ -1071,15 +1078,15 @@ export default function AIChatWorkspace({
                                   ) : (
                                     <span
                                       key={idx}
-                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAFAFA] border border-neutral-200 text-[10px] font-mono"
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAFAFA] border border-neutral-200 text-[10px] font-mono max-w-full min-w-0"
                                     >
                                       {src.kind === 'document' ? (
-                                        <FileText className="w-3 h-3 text-[#0A0A0A]" />
+                                        <FileText className="w-3 h-3 text-[#0A0A0A] shrink-0" />
                                       ) : (
-                                        <Database className="w-3 h-3 text-[#0A0A0A]" />
+                                        <Database className="w-3 h-3 text-[#0A0A0A] shrink-0" />
                                       )}
-                                      <span className="font-semibold">{src.title}</span>
-                                      {src.location && <span className="text-neutral-500">• {src.location}</span>}
+                                      <span className="font-semibold truncate">{src.title}</span>
+                                      {src.location && <span className="text-neutral-500 truncate">• {src.location}</span>}
                                     </span>
                                   )
                                 )}
@@ -1091,11 +1098,11 @@ export default function AIChatWorkspace({
                     </div>
 
                     {/* Message Action Toolbar */}
-                    <div className="flex items-center gap-3 mt-1.5 px-1">
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5 px-1">
                       <button
                         type="button"
                         onClick={() => handleCopy(msg.id, msg.content)}
-                        className="flex items-center gap-1 text-[10px] font-mono text-neutral-500 hover:text-[#0A0A0A]"
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg flex items-center gap-1 text-[10px] font-mono text-neutral-500 hover:text-[#0A0A0A] hover:bg-neutral-100"
                       >
                         {copiedId === msg.id ? (
                           <Check className="w-3 h-3 text-[#0A0A0A]" />
@@ -1112,7 +1119,7 @@ export default function AIChatWorkspace({
                             setEditingMsgId(msg.id);
                             setEditingText(msg.content);
                           }}
-                          className="flex items-center gap-1 text-[10px] font-mono text-neutral-500 hover:text-[#0A0A0A]"
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg flex items-center gap-1 text-[10px] font-mono text-neutral-500 hover:text-[#0A0A0A] hover:bg-neutral-100"
                         >
                           <Edit2 className="w-3 h-3" />
                           <span>Edit</span>
@@ -1123,7 +1130,7 @@ export default function AIChatWorkspace({
                         <button
                           type="button"
                           onClick={handleRegenerate}
-                          className="flex items-center gap-1 text-[10px] font-mono text-neutral-500 hover:text-[#0A0A0A]"
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg flex items-center gap-1 text-[10px] font-mono text-neutral-500 hover:text-[#0A0A0A] hover:bg-neutral-100"
                         >
                           <RotateCcw className="w-3 h-3" />
                           <span>Regenerate</span>
@@ -1202,7 +1209,7 @@ export default function AIChatWorkspace({
                     ? 'Ask any general question or doubt (code, math, science, business, writing)...'
                     : 'Ask about your uploaded documents, dataset statistics, ML models, or literature...'
                 }
-                className="flex-1 bg-transparent px-2 py-1.5 text-xs sm:text-sm font-sans resize-none max-h-40 focus:outline-none"
+                className="flex-1 min-w-0 bg-transparent px-2 py-2 text-sm font-sans resize-none max-h-40 focus:outline-none"
               />
 
               {streaming ? (

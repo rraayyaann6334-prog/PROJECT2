@@ -53,7 +53,7 @@ export default function FloatingAnalyticsPreview() {
             <button
               type="button"
               onClick={() => setActiveDatasetTab('cohort')}
-              className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono transition-colors ${
+              className={`px-3 py-1.5 min-h-[32px] rounded-full text-[10px] font-mono transition-colors ${
                 activeDatasetTab === 'cohort'
                   ? 'bg-[#0A0A0A] text-white font-semibold'
                   : 'text-neutral-600 hover:text-[#0A0A0A]'
@@ -64,7 +64,7 @@ export default function FloatingAnalyticsPreview() {
             <button
               type="button"
               onClick={() => setActiveDatasetTab('holdout')}
-              className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono transition-colors ${
+              className={`px-3 py-1.5 min-h-[32px] rounded-full text-[10px] font-mono transition-colors ${
                 activeDatasetTab === 'holdout'
                   ? 'bg-[#0A0A0A] text-white font-semibold'
                   : 'text-neutral-600 hover:text-[#0A0A0A]'
@@ -85,8 +85,8 @@ export default function FloatingAnalyticsPreview() {
                 : 'bg-white border-neutral-200'
             } hover:border-[#0A0A0A]`}
           >
-            <div className="flex items-center justify-between mb-2">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div className="min-w-0">
                 <div className="text-[11px] font-semibold text-[#0A0A0A]">
                   Welch&apos;s Cohort Comparison
                 </div>
@@ -94,12 +94,12 @@ export default function FloatingAnalyticsPreview() {
                   t(286.4) = −22.14 • p &lt; 0.0001
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-[#0A0A0A] text-white text-[9px] font-mono">
+              <span className="px-2 py-0.5 rounded-full bg-[#0A0A0A] text-white text-[9px] font-mono shrink-0">
                 d = 2.18
               </span>
             </div>
 
-            <svg viewBox="0 0 220 110" className="w-full h-24 overflow-visible">
+            <svg viewBox="0 0 220 110" className="w-full h-auto overflow-visible">
               {/* Grid lines */}
               <line x1="26" y1="18" x2="210" y2="18" stroke="#EAEAEA" strokeWidth="0.8" />
               <line x1="26" y1="48" x2="210" y2="48" stroke="#EAEAEA" strokeWidth="0.8" />
@@ -154,7 +154,7 @@ export default function FloatingAnalyticsPreview() {
               <span className="text-[9px] font-mono text-neutral-500">KDE</span>
             </div>
 
-            <svg viewBox="0 0 220 110" className="w-full h-24 overflow-visible">
+            <svg viewBox="0 0 220 110" className="w-full h-auto overflow-visible">
               <line x1="16" y1="92" x2="210" y2="92" stroke="#525252" strokeWidth="1" />
               <line x1="16" y1="14" x2="16" y2="92" stroke="#525252" strokeWidth="1" />
 
@@ -207,7 +207,7 @@ export default function FloatingAnalyticsPreview() {
               <span className="text-[10.5px] font-semibold text-[#0A0A0A]">ROC Curve</span>
               <span className="text-[9px] font-mono font-bold text-[#0A0A0A]">AUC 0.985</span>
             </div>
-            <svg viewBox="0 0 130 106" className="w-full h-24">
+            <svg viewBox="0 0 130 106" className="w-full h-auto">
               <line x1="18" y1="88" x2="120" y2="88" stroke="#525252" strokeWidth="1" />
               <line x1="18" y1="10" x2="18" y2="88" stroke="#525252" strokeWidth="1" />
               {/* Random diagonal */}

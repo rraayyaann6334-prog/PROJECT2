@@ -669,12 +669,12 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto min-w-0">
           {isStandalone && projects.length > 0 && (
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
-              className="pl-3.5 pr-8 py-2 rounded-full bg-white border border-neutral-300 text-xs font-mono font-semibold text-[#0A0A0A] focus:outline-none focus:border-[#0A0A0A]"
+              className="w-full sm:w-auto max-w-full min-w-0 pl-3.5 pr-8 py-2 rounded-full bg-white border border-neutral-300 text-xs font-mono font-semibold text-[#0A0A0A] focus:outline-none focus:border-[#0A0A0A]"
               aria-label="Select Workspace Project"
             >
               {projects.map((p) => (
@@ -733,14 +733,14 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
 
       {/* Notifications */}
       {saveNotice && (
-        <div className="bg-neutral-50 border border-neutral-300 border-l-4 border-l-[#0A0A0A] rounded-xl p-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 text-xs font-medium text-[#0A0A0A]">
+        <div className="bg-neutral-50 border border-neutral-300 border-l-4 border-l-[#0A0A0A] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 text-xs font-medium text-[#0A0A0A] min-w-0 flex-1">
             <CheckCircle2 className="w-4 h-4 text-[#0A0A0A] shrink-0" />
-            <span>{saveNotice}</span>
+            <span className="break-words">{saveNotice}</span>
           </div>
           <button
             onClick={() => setSaveNotice(null)}
-            className="text-[11px] font-medium px-2.5 py-1 rounded-full border border-neutral-300 bg-white hover:border-[#0A0A0A]"
+            className="text-[11px] font-medium px-3 py-1.5 rounded-full border border-neutral-300 bg-white hover:border-[#0A0A0A] shrink-0"
           >
             Dismiss
           </button>
@@ -748,14 +748,14 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
       )}
 
       {saveError && (
-        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 text-xs font-medium text-[#0A0A0A]">
+        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 text-xs font-medium text-[#0A0A0A] min-w-0 flex-1">
             <AlertTriangle className="w-4 h-4 text-[#0A0A0A] shrink-0" />
-            <span>{saveError}</span>
+            <span className="break-words">{saveError}</span>
           </div>
           <button
             onClick={() => setSaveError(null)}
-            className="text-[11px] font-medium px-2.5 py-1 rounded-full border border-neutral-300 bg-white hover:border-[#0A0A0A]"
+            className="text-[11px] font-medium px-3 py-1.5 rounded-full border border-neutral-300 bg-white hover:border-[#0A0A0A] shrink-0"
           >
             Dismiss
           </button>
@@ -909,9 +909,9 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
           )}
 
           {/* Main Studio Workspace */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
             {/* Left Controls */}
-            <div className="lg:col-span-5 bg-white border border-neutral-200 rounded-2xl p-6 shadow-xs space-y-4">
+            <div className="lg:col-span-5 bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-4 min-w-0">
               <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
                 <h3 className="font-bold text-sm uppercase tracking-wider text-[#0A0A0A] flex items-center gap-2">
                   <Sliders className="w-4 h-4" />
@@ -1035,8 +1035,8 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-3 pt-1 border-t border-neutral-200">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-neutral-200">
+                  <div className="min-w-0">
                     <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">X-Axis Variable:</label>
                     <select
                       value={xCol}
@@ -1054,7 +1054,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                       ))}
                     </select>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">Y-Axis Variable:</label>
                     <select
                       value={yCol}
@@ -1097,8 +1097,8 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
               )}
 
               {/* Presets & Palette */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">Journal Spec:</label>
                   <select
                     value={journalPreset}
@@ -1112,7 +1112,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                     ))}
                   </select>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">Palette:</label>
                   <select
                     value={colorPalette}
@@ -1140,43 +1140,43 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={xLabel}
                     onChange={(e) => setXLabel(e.target.value)}
                     placeholder="X Axis Label"
-                    className="px-2.5 py-1.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                    className="w-full min-w-0 px-2.5 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
                   />
                   <input
                     type="text"
                     value={unitX}
                     onChange={(e) => setUnitX(e.target.value)}
                     placeholder="X Units (e.g. mm)"
-                    className="px-2.5 py-1.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                    className="w-full min-w-0 px-2.5 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={yLabel}
                     onChange={(e) => setYLabel(e.target.value)}
                     placeholder="Y Axis Label"
-                    className="px-2.5 py-1.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                    className="w-full min-w-0 px-2.5 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
                   />
                   <input
                     type="text"
                     value={unitY}
                     onChange={(e) => setUnitY(e.target.value)}
                     placeholder="Y Units (e.g. mg/L)"
-                    className="px-2.5 py-1.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                    className="w-full min-w-0 px-2.5 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
                   />
                 </div>
               </div>
             </div>
 
             {/* Right Canvas & Registry */}
-            <div className="lg:col-span-7 space-y-6">
+            <div className="lg:col-span-7 space-y-6 min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-neutral-200 rounded-2xl p-3 shadow-xs">
                 <span className="text-[11px] font-mono font-semibold text-neutral-600 pl-1">Panel Composition:</span>
                 <div className="flex flex-wrap gap-1.5 font-mono text-xs">
@@ -1202,7 +1202,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                 </div>
               </div>
 
-              <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-xs flex flex-col items-center justify-center min-h-[460px]">
+              <div className="bg-white border border-neutral-200 rounded-2xl p-3 sm:p-6 shadow-xs flex flex-col items-center justify-center min-h-[280px] sm:min-h-[440px]">
                 {loading ? (
                   <div className="py-24 text-center font-mono text-xs text-neutral-500">
                     Profiling active dataset & computing scientific geometry...
@@ -1257,7 +1257,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                         ? xCol
                         : catColsList[0]?.name || '';
                       return (
-                        <div className="grid grid-cols-2 gap-3 w-full">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
                           <FigureRenderer
                             key="A"
                             chartType={chartType}
@@ -1343,12 +1343,12 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                 </div>
 
                 {datasetFigures.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-[#FAFAFA] border border-neutral-200 text-xs font-mono text-neutral-600 flex items-center justify-between gap-3">
+                  <div className="p-4 rounded-xl bg-[#FAFAFA] border border-neutral-200 text-xs font-mono text-neutral-600 flex flex-wrap items-center justify-between gap-3">
                     <span>No figures saved yet for this dataset.</span>
                     <button
                       type="button"
                       onClick={handleGenerateAllApplicable}
-                      className="px-3.5 py-1.5 rounded-full bg-[#0A0A0A] text-white font-semibold hover:bg-neutral-800"
+                      className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#0A0A0A] text-white font-semibold hover:bg-neutral-800 shrink-0"
                     >
                       Generate All Applicable
                     </button>

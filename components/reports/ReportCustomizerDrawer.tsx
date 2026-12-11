@@ -529,10 +529,10 @@ export default function ReportCustomizerDrawer({
                             checked ? prev.filter((id) => id !== a.id) : [...prev, a.id]
                           )
                         }
-                        className="accent-[#0A0A0A]"
+                        className="accent-[#0A0A0A] shrink-0"
                       />
-                      <span className="font-semibold truncate">{a.title}</span>
-                      <span className="ml-auto text-[10px] font-mono text-neutral-500">{a.analysisType}</span>
+                      <span className="font-semibold truncate min-w-0 flex-1">{a.title}</span>
+                      <span className="ml-auto text-[10px] font-mono text-neutral-500 shrink-0">{a.analysisType}</span>
                     </label>
                   );
                 })}
@@ -563,10 +563,10 @@ export default function ReportCustomizerDrawer({
                             checked ? prev.filter((id) => id !== m.id) : [...prev, m.id]
                           )
                         }
-                        className="accent-[#0A0A0A]"
+                        className="accent-[#0A0A0A] shrink-0"
                       />
-                      <span className="font-semibold truncate">{m.name}</span>
-                      <span className="ml-auto text-[10px] font-mono text-neutral-600">
+                      <span className="font-semibold truncate min-w-0 flex-1">{m.name}</span>
+                      <span className="ml-auto text-[10px] font-mono text-neutral-600 shrink-0 max-w-[45%] truncate">
                         {m.algorithm} • {m.targetColumn || m.taskType}
                       </span>
                     </label>
@@ -591,7 +591,7 @@ export default function ReportCustomizerDrawer({
                 key={cs.id}
                 className="p-3 rounded-xl bg-[#FAFAFA] border border-neutral-200 flex flex-wrap items-start justify-between gap-2 text-xs"
               >
-                <label className="flex items-start gap-2 cursor-pointer flex-1 min-w-[200px]">
+                <label className="flex items-start gap-2 cursor-pointer flex-1 min-w-0">
                   <input
                     type="checkbox"
                     checked={cs.enabled !== false}
@@ -630,12 +630,12 @@ export default function ReportCustomizerDrawer({
               value={newCustomTitle}
               onChange={(e) => setNewCustomTitle(e.target.value)}
               placeholder="Custom Section Heading (e.g. Funding & Ethics)"
-              className="sm:col-span-2 px-3 py-1.5 rounded-lg bg-white border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+              className="sm:col-span-2 w-full min-w-0 px-3 py-2 rounded-lg bg-white border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
             />
             <select
               value={newCustomPlacement}
               onChange={(e) => setNewCustomPlacement(e.target.value as 'after_results' | 'before_references')}
-              className="px-3 py-1.5 rounded-lg bg-white border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
+              className="w-full min-w-0 px-3 py-2 rounded-lg bg-white border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
             >
               <option value="before_references">Place Before References</option>
               <option value="after_results">Place After Ch. 7 Results</option>
@@ -725,7 +725,7 @@ export default function ReportCustomizerDrawer({
                   </button>
                 </span>
               ))}
-              <div className="inline-flex items-center gap-1">
+              <div className="inline-flex flex-wrap items-center gap-1 max-w-full">
                 <input
                   type="text"
                   value={newKeyword}
@@ -738,7 +738,7 @@ export default function ReportCustomizerDrawer({
                     }
                   }}
                   placeholder="Add keyword..."
-                  className="px-2.5 py-1 rounded-full bg-white border border-neutral-300 text-[11px] font-mono focus:outline-none focus:border-[#0A0A0A]"
+                  className="w-36 max-w-full min-w-0 px-2.5 py-1.5 rounded-full bg-white border border-neutral-300 text-[11px] font-mono focus:outline-none focus:border-[#0A0A0A]"
                 />
                 <button
                   type="button"
@@ -748,7 +748,7 @@ export default function ReportCustomizerDrawer({
                       setNewKeyword('');
                     }
                   }}
-                  className="px-2.5 py-1 rounded-full bg-[#0A0A0A] text-white text-[11px] font-mono font-semibold"
+                  className="min-h-[34px] min-w-[34px] px-3 py-1 rounded-full bg-[#0A0A0A] text-white text-[11px] font-mono font-semibold"
                 >
                   +
                 </button>

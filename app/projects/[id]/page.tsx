@@ -122,36 +122,36 @@ export default function ProjectOverviewPage() {
   if (!project) return null;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8">
+    <div className="max-w-6xl mx-auto space-y-6 sm:space-y-8 min-w-0">
       {/* Workspace Header */}
-      <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)]">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-neutral-200">
-          <div>
-            <div className="flex items-center gap-2.5 mb-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-[#0A0A0A] text-white font-semibold text-[10px] uppercase tracking-wider">
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-neutral-200">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-2 min-w-0">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#0A0A0A] text-white font-semibold text-[10px] uppercase tracking-wider shrink-0">
                 {project.targetJournal} Compliant
               </span>
-              <span className="text-neutral-300">•</span>
-              <span className="text-xs font-mono text-neutral-500">
+              <span className="text-neutral-300 hidden sm:inline">•</span>
+              <span className="text-xs font-mono text-neutral-500 truncate">
                 {project.fieldOfStudy}
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] tracking-tight">
+            <h1 className="text-xl sm:text-3xl font-extrabold text-[#0A0A0A] tracking-tight break-words">
               {project.title}
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href={`/projects/${id}/datasets`}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#0A0A0A] font-semibold text-xs border border-neutral-300 hover:border-[#0A0A0A] transition-colors"
+              className="min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#0A0A0A] font-semibold text-xs border border-neutral-300 hover:border-[#0A0A0A] transition-colors whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Dataset</span>
             </Link>
             <Link
               href={`/projects/${id}/report?autoDownload=true`}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#262626] text-white font-semibold text-xs hover:bg-[#0A0A0A] hover:-translate-y-0.5 transition-all"
+              className="min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#262626] text-white font-semibold text-xs hover:bg-[#0A0A0A] hover:-translate-y-0.5 transition-all whitespace-nowrap"
               title="Download all figures, tables, statistical tests, and report in a single PDF"
             >
               <Download className="w-3.5 h-3.5 text-white" />
@@ -159,7 +159,7 @@ export default function ProjectOverviewPage() {
             </Link>
             <Link
               href={`/projects/${id}/report`}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 hover:-translate-y-0.5 transition-all shadow-xs"
+              className="min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 hover:-translate-y-0.5 transition-all shadow-xs whitespace-nowrap"
             >
               <FileText className="w-3.5 h-3.5 text-white" />
               <span>Report Studio</span>
@@ -292,7 +292,7 @@ export default function ProjectOverviewPage() {
       )}
 
       {/* KPI 4-Card Overview */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
         <Link
           href={`/projects/${id}/datasets`}
           className="bg-white border border-neutral-200 rounded-2xl p-5 shadow-[0_8px_24px_-14px_rgba(0,0,0,0.08)] hover:border-[#0A0A0A] hover:-translate-y-0.5 transition-all"
@@ -363,17 +363,17 @@ export default function ProjectOverviewPage() {
       </div>
 
       {/* Datasets & Statistical Findings Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0">
         {/* Datasets in Project */}
-        <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.08)]">
-          <div className="flex items-center justify-between pb-3 mb-4 border-b border-neutral-200">
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.08)] min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-neutral-200">
             <h3 className="font-bold text-xs uppercase tracking-wider text-[#0A0A0A] flex items-center gap-2">
-              <Database className="w-4 h-4 text-[#0A0A0A]" />
+              <Database className="w-4 h-4 text-[#0A0A0A] shrink-0" />
               <span>Project Datasets</span>
             </h3>
             <Link
               href={`/projects/${id}/datasets`}
-              className="text-[11px] font-semibold text-neutral-600 hover:text-[#0A0A0A]"
+              className="text-[11px] font-semibold text-neutral-600 hover:text-[#0A0A0A] shrink-0"
             >
               Explore All →
             </Link>
@@ -384,25 +384,25 @@ export default function ProjectOverviewPage() {
               {project.datasets.map((d: any) => (
                 <div
                   key={d.id}
-                  className="p-3.5 rounded-xl bg-[#FAFAFA] border border-neutral-200 flex items-center justify-between"
+                  className="p-3.5 rounded-xl bg-[#FAFAFA] border border-neutral-200 flex flex-wrap items-center justify-between gap-3"
                 >
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <Link
                       href={`/projects/${id}/datasets/${d.id}`}
-                      className="font-bold text-xs text-[#0A0A0A] hover:underline"
+                      className="font-bold text-xs text-[#0A0A0A] hover:underline block truncate"
                     >
                       {d.name}
                     </Link>
-                    <div className="text-[10px] font-mono text-neutral-500 mt-0.5">
-                      {d.rowCount} rows • {d.columnCount} columns • {d.fileType.toUpperCase()}
+                    <div className="text-[10px] font-mono text-neutral-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                      <span>{d.rowCount} rows • {d.columnCount} columns • {d.fileType.toUpperCase()}</span>
                       {d.isCleaned && (
-                        <span className="ml-2 px-1.5 py-0.2 rounded-full bg-[#0A0A0A] text-white font-semibold">CLEANED</span>
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#0A0A0A] text-white font-semibold">CLEANED</span>
                       )}
                     </div>
                   </div>
                   <Link
                     href={`/projects/${id}/datasets/${d.id}`}
-                    className="px-3.5 py-1.5 rounded-full bg-white text-xs font-semibold border border-neutral-300 hover:border-[#0A0A0A] transition-colors"
+                    className="min-h-[38px] inline-flex items-center px-3.5 py-1.5 rounded-full bg-white text-xs font-semibold border border-neutral-300 hover:border-[#0A0A0A] transition-colors shrink-0 whitespace-nowrap"
                   >
                     Inspect
                   </Link>
@@ -417,15 +417,15 @@ export default function ProjectOverviewPage() {
         </div>
 
         {/* Recent Statistical Tests */}
-        <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.08)]">
-          <div className="flex items-center justify-between pb-3 mb-4 border-b border-neutral-200">
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.08)] min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-neutral-200">
             <h3 className="font-bold text-xs uppercase tracking-wider text-[#0A0A0A] flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-[#0A0A0A]" />
+              <BarChart3 className="w-4 h-4 text-[#0A0A0A] shrink-0" />
               <span>Statistical Findings</span>
             </h3>
             <Link
               href={`/projects/${id}/analysis`}
-              className="text-[11px] font-semibold text-neutral-600 hover:text-[#0A0A0A]"
+              className="text-[11px] font-semibold text-neutral-600 hover:text-[#0A0A0A] shrink-0"
             >
               Run Analysis →
             </Link>
@@ -440,9 +440,9 @@ export default function ProjectOverviewPage() {
                 } catch {}
                 return (
                   <div key={a.id} className="p-3.5 rounded-xl bg-[#FAFAFA] border border-neutral-200 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-xs text-[#0A0A0A]">{a.title}</span>
-                      <span className="text-[9px] font-mono uppercase bg-[#0A0A0A] text-white px-2 py-0.5 rounded-full">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-xs text-[#0A0A0A] min-w-0 break-words">{a.title}</span>
+                      <span className="text-[9px] font-mono uppercase bg-[#0A0A0A] text-white px-2 py-0.5 rounded-full shrink-0">
                         {a.analysisType}
                       </span>
                     </div>
@@ -464,11 +464,11 @@ export default function ProjectOverviewPage() {
       </div>
 
       {/* Figure Studio Preview */}
-      <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.08)]">
-        <div className="flex items-center justify-between pb-4 mb-5 border-b border-neutral-200">
-          <div>
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.08)]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-5 border-b border-neutral-200">
+          <div className="min-w-0">
             <h3 className="font-bold text-xs uppercase tracking-wider text-[#0A0A0A] flex items-center gap-2">
-              <ImageIcon className="w-4 h-4 text-[#0A0A0A]" />
+              <ImageIcon className="w-4 h-4 text-[#0A0A0A] shrink-0" />
               <span>Publication Figure Gallery</span>
             </h3>
             <p className="text-[11px] text-neutral-500 mt-0.5">
@@ -477,7 +477,7 @@ export default function ProjectOverviewPage() {
           </div>
           <Link
             href={`/projects/${id}/figures`}
-            className="px-4 py-1.5 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 transition-colors"
+            className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 transition-colors shrink-0 whitespace-nowrap self-start sm:self-auto"
           >
             + Figure Studio
           </Link>

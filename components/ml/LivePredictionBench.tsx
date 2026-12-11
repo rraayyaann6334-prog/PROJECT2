@@ -61,10 +61,10 @@ export default function LivePredictionBench({
 
   return (
     <div className="bg-white border border-neutral-200 rounded-2xl p-5 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.08)]">
-      <div className="flex items-center justify-between pb-3 mb-4 border-b border-neutral-200">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-4 border-b border-neutral-200">
+        <div className="min-w-0">
           <h3 className="font-bold text-sm text-[#0A0A0A] uppercase tracking-wider flex items-center gap-2">
-            <Play className="w-4 h-4 text-[#0A0A0A]" />
+            <Play className="w-4 h-4 text-[#0A0A0A] shrink-0" />
             <span>Interactive Live Inference Bench</span>
           </h3>
           <p className="text-[11px] text-neutral-500 font-mono mt-0.5">
@@ -74,23 +74,23 @@ export default function LivePredictionBench({
         <button
           onClick={handleRunPredict}
           disabled={loading}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 hover:-translate-y-0.5 transition-all disabled:opacity-50"
+          className="min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 hover:-translate-y-0.5 transition-all disabled:opacity-50 shrink-0"
         >
           {loading ? 'Evaluating...' : 'Run Prediction'}
         </button>
       </div>
 
       {error && (
-        <div className="mb-3 px-3 py-2 rounded-xl bg-neutral-100 border border-[#0A0A0A] text-xs font-mono font-semibold text-[#0A0A0A] flex items-center justify-between">
-          <span>{error}</span>
-          <button onClick={() => setError(null)} className="text-[10px] text-neutral-600 hover:text-[#0A0A0A]">
+        <div className="mb-3 px-3 py-2 rounded-xl bg-neutral-100 border border-[#0A0A0A] text-xs font-mono font-semibold text-[#0A0A0A] flex flex-wrap items-center justify-between gap-2">
+          <span className="min-w-0 break-words">{error}</span>
+          <button onClick={() => setError(null)} className="text-[10px] text-neutral-600 hover:text-[#0A0A0A] shrink-0">
             DISMISS
           </button>
         </div>
       )}
 
       {/* Feature input grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 mb-4">
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 mb-4">
         {features.map((feat) => (
           <div key={feat} className="p-2.5 rounded-xl bg-[#FAFAFA] border border-neutral-200">
             <label className="block text-[10px] font-mono font-semibold text-neutral-600 uppercase truncate mb-1">
@@ -114,7 +114,7 @@ export default function LivePredictionBench({
             <div className="text-[10px] font-mono tracking-widest text-neutral-400 uppercase">
               PREDICTED OUTCOME ({taskType.toUpperCase()})
             </div>
-            <div className="text-xl font-bold text-white mt-0.5 flex items-center gap-2.5">
+            <div className="text-xl font-bold text-white mt-0.5 flex flex-wrap items-center gap-2">
               <span>{String(result.prediction)}</span>
               {result.confidence !== undefined && (
                 <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-white text-[#0A0A0A] font-mono font-bold">

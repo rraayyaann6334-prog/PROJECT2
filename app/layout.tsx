@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import AppNavbar from '@/components/layout/AppNavbar';
 import AppShell from '@/components/layout/AppShell';
@@ -11,6 +11,13 @@ export const metadata: Metadata = {
     'Local AI-powered research visualization, scientific figure generation, machine learning evaluation, and statistical analysis platform.',
 };
 
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#FAFAFA',
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -20,7 +27,7 @@ export default function RootLayout({
 
   return (
     <html lang="en">
-      <body className="min-h-screen bg-[#FAFAFA] text-[#0A0A0A] antialiased selection:bg-[#0A0A0A] selection:text-white">
+      <body className="min-h-screen bg-[#FAFAFA] text-[#0A0A0A] antialiased overflow-x-clip selection:bg-[#0A0A0A] selection:text-white">
         <VercelWorkspaceSync enabled={isVercelServerless} />
         <Suspense fallback={<div className="h-16 bg-white border-b border-neutral-200" />}>
           <AppNavbar />

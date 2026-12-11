@@ -101,7 +101,7 @@ export default function CreateProjectPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-5 sm:px-8 py-10 space-y-6">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 min-w-0">
       <Link
         href="/projects"
         className="inline-flex items-center gap-1.5 text-xs font-mono text-neutral-500 hover:text-[#0A0A0A] transition-colors"
@@ -330,17 +330,17 @@ export default function CreateProjectPage() {
         )}
 
         {/* Submit Button */}
-        <div className="flex items-center justify-end gap-3 pt-2">
+        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3 pt-2">
           <Link
             href="/projects"
-            className="px-5 py-2.5 rounded-full bg-white text-[#0A0A0A] text-xs font-semibold border border-neutral-300 hover:border-[#0A0A0A] transition-colors"
+            className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-white text-[#0A0A0A] text-xs font-semibold border border-neutral-300 hover:border-[#0A0A0A] transition-colors"
           >
             Cancel
           </Link>
           <button
             type="submit"
             disabled={submitting}
-            className="px-7 py-3 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 hover:-translate-y-0.5 transition-all shadow-xs disabled:opacity-50"
+            className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-7 py-3 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 hover:-translate-y-0.5 transition-all shadow-xs disabled:opacity-50"
           >
             {submitting ? 'Initializing Project...' : 'Initialize Project →'}
           </button>

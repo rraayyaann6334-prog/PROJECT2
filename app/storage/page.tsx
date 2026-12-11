@@ -135,15 +135,15 @@ export default function StorageManagementPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-5 sm:px-8 py-10 space-y-8">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8 min-w-0">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-neutral-200 pb-5">
-        <div>
+        <div className="min-w-0">
           <div className="text-[11px] font-mono font-medium text-neutral-500 uppercase tracking-widest mb-1.5">
             HOST SYSTEM FOOTPRINT
           </div>
-          <h1 className="text-3xl font-extrabold text-[#0A0A0A] tracking-tight flex items-center gap-2.5">
-            <HardDrive className="w-7 h-7 text-[#0A0A0A]" />
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] tracking-tight flex items-center gap-2.5">
+            <HardDrive className="w-6 h-6 sm:w-7 sm:h-7 text-[#0A0A0A] shrink-0" />
             <span>Local Storage Management</span>
           </h1>
           <p className="text-xs text-neutral-500 font-mono mt-1">
@@ -153,15 +153,16 @@ export default function StorageManagementPage() {
 
         <button
           onClick={fetchStats}
-          className="p-2.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] self-start sm:self-auto transition-colors"
+          className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center p-2.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] self-start sm:self-auto transition-colors shrink-0"
           title="Refresh storage statistics"
+          aria-label="Refresh storage statistics"
         >
           <RefreshCw className={`w-4 h-4 text-[#0A0A0A] ${loading ? 'animate-spin' : ''}`} />
         </button>
       </div>
 
       {/* Primary Storage Footprint Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white border border-neutral-200 rounded-2xl p-5 shadow-[0_8px_24px_-14px_rgba(0,0,0,0.08)]">
           <div className="text-[10px] font-mono font-medium text-neutral-500 uppercase tracking-wider">
             TOTAL DISK FOOTPRINT
@@ -212,10 +213,10 @@ export default function StorageManagementPage() {
       </div>
 
       {/* Local Filesystem Paths & Architecture */}
-      <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.08)] space-y-4">
-        <div className="text-xs font-mono font-semibold text-[#0A0A0A] uppercase tracking-wider pb-3 border-b border-neutral-200 flex items-center justify-between">
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.08)] space-y-4">
+        <div className="text-xs font-mono font-semibold text-[#0A0A0A] uppercase tracking-wider pb-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
           <span>HOST PC FILESYSTEM PATHS</span>
-          <span className="px-2.5 py-0.5 rounded-full bg-neutral-100 text-[#0A0A0A] text-[10px] font-semibold">100% EMBEDDED</span>
+          <span className="px-2.5 py-0.5 rounded-full bg-neutral-100 text-[#0A0A0A] text-[10px] font-semibold shrink-0">100% EMBEDDED</span>
         </div>
 
         <div className="space-y-3 font-mono text-xs">
@@ -241,7 +242,7 @@ export default function StorageManagementPage() {
           SQLITE TABLE RECORD COUNTS
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 text-center font-mono">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 text-center font-mono">
           <div className="p-3.5 rounded-xl bg-[#FAFAFA] border border-neutral-200">
             <div className="text-xl font-extrabold text-[#0A0A0A]">{stats?.counts.projects || 0}</div>
             <div className="text-[10px] text-neutral-500 mt-0.5">Projects</div>
@@ -292,9 +293,9 @@ export default function StorageManagementPage() {
         {backups.length > 0 ? (
           <div className="divide-y divide-neutral-200 font-mono text-xs">
             {backups.map((b) => (
-              <div key={b.name} className="py-3 flex items-center justify-between gap-4">
-                <div>
-                  <div className="font-semibold text-[#0A0A0A]">{b.name}</div>
+              <div key={b.name} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-semibold text-[#0A0A0A] break-all">{b.name}</div>
                   <div className="text-[10px] text-neutral-500">
                     Created: {new Date(b.createdAt).toLocaleString()} • Datasets:{' '}
                     {b.manifest?.datasetsCount ?? 'N/A'}
@@ -303,7 +304,7 @@ export default function StorageManagementPage() {
                 <button
                   onClick={() => handleRestore(b.name)}
                   disabled={restoring}
-                  className="px-4 py-1.5 rounded-full bg-white border border-neutral-300 text-xs font-semibold hover:border-[#0A0A0A] disabled:opacity-50 transition-colors"
+                  className="min-h-[38px] px-4 py-1.5 rounded-full bg-white border border-neutral-300 text-xs font-semibold hover:border-[#0A0A0A] disabled:opacity-50 transition-colors shrink-0 self-start sm:self-auto"
                 >
                   {restoring ? 'Restoring...' : 'Restore'}
                 </button>
@@ -350,12 +351,12 @@ export default function StorageManagementPage() {
       </div>
 
       {/* Database Maintenance Tools */}
-      <div className="bg-[#0A0A0A] text-white border border-neutral-800 rounded-2xl p-6 shadow-[0_20px_50px_-18px_rgba(0,0,0,0.28)] space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-neutral-800">
+      <div className="bg-[#0A0A0A] text-white border border-neutral-800 rounded-2xl p-4 sm:p-6 shadow-[0_20px_50px_-18px_rgba(0,0,0,0.28)] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-neutral-800">
           <span className="text-xs font-mono font-semibold text-white uppercase tracking-wider">
             SQLITE ENGINE OPTIMIZATION
           </span>
-          <span className="px-2.5 py-0.5 rounded-full bg-neutral-800 text-neutral-200 text-[10px] font-mono">OFFLINE SAFE</span>
+          <span className="px-2.5 py-0.5 rounded-full bg-neutral-800 text-neutral-200 text-[10px] font-mono shrink-0">OFFLINE SAFE</span>
         </div>
 
         <p className="text-xs text-neutral-300 font-mono leading-relaxed">

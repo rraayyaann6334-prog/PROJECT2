@@ -108,7 +108,7 @@ export default function ExperimentHistoryTab({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 font-mono text-xs items-end">
-            <div className="md:col-span-5">
+            <div className="md:col-span-5 min-w-0">
               <label className="block text-[10px] text-neutral-600 uppercase mb-1">SAVED VERSIONED ARTIFACT:</label>
               <select
                 value={reuseArtifactId}
@@ -122,7 +122,7 @@ export default function ExperimentHistoryTab({
                 ))}
               </select>
             </div>
-            <div className="md:col-span-4">
+            <div className="md:col-span-4 min-w-0">
               <label className="block text-[10px] text-neutral-600 uppercase mb-1">TARGET DATASET TO SCORE:</label>
               <select
                 value={reuseDatasetId}
@@ -136,12 +136,12 @@ export default function ExperimentHistoryTab({
                 ))}
               </select>
             </div>
-            <div className="md:col-span-3">
+            <div className="md:col-span-3 min-w-0">
               <button
                 type="button"
                 onClick={handleScoreExistingDataset}
                 disabled={scoringDataset || !reuseArtifactId || !reuseDatasetId}
-                className="w-full px-4 py-2 rounded-xl bg-[#0A0A0A] text-white font-semibold hover:bg-neutral-800 disabled:opacity-50"
+                className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-[#0A0A0A] text-white font-semibold hover:bg-neutral-800 disabled:opacity-50"
               >
                 {scoringDataset ? 'Scoring Rows...' : 'Score Dataset →'}
               </button>
@@ -261,7 +261,7 @@ export default function ExperimentHistoryTab({
 
       {/* Past Jobs & Saved Project Workspace Models */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-5 bg-white border border-neutral-200 rounded-2xl p-5 space-y-4">
+        <div className="lg:col-span-5 bg-white border border-neutral-200 rounded-2xl p-4 sm:p-5 space-y-4 min-w-0">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0A0A0A] pb-2 border-b border-neutral-200">
             <History className="w-4 h-4" />
             <span>Recent AutoML Experiments ({recentJobs.length})</span>
@@ -275,19 +275,19 @@ export default function ExperimentHistoryTab({
                   key={j.id}
                   type="button"
                   onClick={() => onLoadJob(j.id)}
-                  className={`w-full text-left p-3 rounded-xl border text-xs font-mono flex items-center justify-between transition-colors ${
+                  className={`w-full text-left p-3 rounded-xl border text-xs font-mono flex items-center justify-between gap-2 transition-colors ${
                     j.id === activeJobId
                       ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
                       : 'bg-[#FAFAFA] border-neutral-200 hover:border-[#0A0A0A]'
                   }`}
                 >
-                  <div>
-                    <div className="font-bold">{j.taskType?.replace(/_/g, ' ').toUpperCase() || 'AUTOML'}</div>
-                    <div className={`text-[10px] ${j.id === activeJobId ? 'text-neutral-300' : 'text-neutral-500'}`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold truncate">{j.taskType?.replace(/_/g, ' ').toUpperCase() || 'AUTOML'}</div>
+                    <div className={`text-[10px] truncate ${j.id === activeJobId ? 'text-neutral-300' : 'text-neutral-500'}`}>
                       {j.targetColumn || 'Unsupervised'} • {j.status}
                     </div>
                   </div>
-                  <span className="font-semibold">Load →</span>
+                  <span className="font-semibold shrink-0 whitespace-nowrap">Load →</span>
                 </button>
               ))}
             </div>
@@ -305,23 +305,23 @@ export default function ExperimentHistoryTab({
                   selectedLegacyModel?.id === m.id ? 'bg-neutral-200 font-bold' : 'hover:bg-[#FAFAFA]'
                 }`}
               >
-                <div className="text-[#0A0A0A]">{m.name}</div>
+                <div className="text-[#0A0A0A] break-words">{m.name}</div>
                 <div className="text-[10px] text-neutral-500 uppercase">{m.algorithm} • {m.taskType}</div>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="lg:col-span-7 space-y-6">
+        <div className="lg:col-span-7 space-y-6 min-w-0">
           {selectedLegacyModel ? (
             <>
-              <div className="bg-white border border-neutral-200 rounded-2xl p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
-                  <div>
+              <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3">
+                  <div className="min-w-0">
                     <div className="text-[10px] font-mono text-neutral-500 uppercase">WORKSPACE MODEL</div>
-                    <h3 className="font-bold text-base text-[#0A0A0A]">{selectedLegacyModel.name}</h3>
+                    <h3 className="font-bold text-base text-[#0A0A0A] break-words">{selectedLegacyModel.name}</h3>
                   </div>
-                  <span className="px-3 py-1 rounded-full bg-[#0A0A0A] text-white font-mono text-xs font-semibold">
+                  <span className="px-3 py-1 rounded-full bg-[#0A0A0A] text-white font-mono text-xs font-semibold shrink-0">
                     {selectedLegacyModel.algorithm.toUpperCase()}
                   </span>
                 </div>
@@ -361,7 +361,7 @@ export default function ExperimentHistoryTab({
                         )}
                       </div>
                       {parsedM.confusionMatrix && (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
                           <ConfusionMatrixView
                             matrix={parsedM.confusionMatrix.matrix}
                             labels={parsedM.confusionMatrix.labels}

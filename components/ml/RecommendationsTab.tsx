@@ -79,14 +79,14 @@ function RecommendationGroupCard({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-neutral-200 flex items-center justify-between text-[10px] font-mono">
+            <div className="pt-2 border-t border-neutral-200 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
               <span className="text-neutral-500">
                 Train: {algo.complexity?.train || 'Polynomial'} • Compatibility Score: {algo.suitabilityScore}/100
               </span>
               <button
                 type="button"
                 onClick={() => onSelectManual(algo.id)}
-                className="px-3 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] font-semibold text-[#0A0A0A]"
+                className="min-h-[34px] px-3 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] font-semibold text-[#0A0A0A] shrink-0"
               >
                 Configure in Manual →
               </button>
@@ -186,16 +186,16 @@ export default function RecommendationsTab({
       />
 
       {skipped.length > 0 && (
-        <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-3">
-          <div className="flex items-center justify-between">
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#0A0A0A]">
-              <ShieldAlert className="w-4 h-4" />
+              <ShieldAlert className="w-4 h-4 shrink-0" />
               <span>Filtered-Out / Incompatible Algorithms ({skipped.length})</span>
             </div>
             <button
               type="button"
               onClick={() => setShowSkipped((v) => !v)}
-              className="px-3 py-1 rounded-full border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono font-semibold"
+              className="min-h-[34px] px-3 py-1 rounded-full border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono font-semibold shrink-0"
             >
               {showSkipped ? 'Hide Excluded Reasons' : `Inspect Excluded (${skipped.length})`}
             </button>

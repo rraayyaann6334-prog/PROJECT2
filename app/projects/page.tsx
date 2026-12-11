@@ -71,21 +71,21 @@ export default function ProjectsPage() {
   });
 
   return (
-    <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-10 py-10 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-10 space-y-6 sm:space-y-8 min-w-0">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-neutral-200 pb-6">
-        <div>
+        <div className="min-w-0">
           <div className="text-[11px] font-mono font-medium text-neutral-500 uppercase tracking-widest mb-1.5">
             LOCAL STORAGE VAULT
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0A0A0A] tracking-tight">
+          <h1 className="text-2xl sm:text-4xl font-extrabold text-[#0A0A0A] tracking-tight">
             Research Projects ({projects.length})
           </h1>
         </div>
 
         <Link
           href="/projects/new"
-          className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 hover:-translate-y-0.5 transition-all shadow-xs self-start sm:self-auto"
+          className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 hover:-translate-y-0.5 transition-all shadow-xs"
         >
           <Plus className="w-4 h-4 text-white" />
           <span>Create Research Project</span>
@@ -93,25 +93,25 @@ export default function ProjectsPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-[0_8px_24px_-14px_rgba(0,0,0,0.08)]">
-        <div className="relative flex-1">
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-[0_8px_24px_-14px_rgba(0,0,0,0.08)] min-w-0">
+        <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
           <input
             type="text"
             placeholder="Search projects by title, journal, or keywords..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-3 py-2 rounded-full bg-[#FAFAFA] border border-neutral-200 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
+            className="w-full pl-10 pr-3 py-2.5 rounded-full bg-[#FAFAFA] border border-neutral-200 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
           />
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
-          <span className="text-[10px] font-mono text-neutral-400 mr-1 uppercase">Field:</span>
+        <div className="flex items-center gap-1.5 max-w-full overflow-x-auto pb-1 lg:pb-0 text-xs no-scrollbar">
+          <span className="text-[10px] font-mono text-neutral-400 mr-1 uppercase shrink-0">Field:</span>
           {fields.map((field) => (
             <button
               key={field}
               onClick={() => setSelectedField(field)}
-              className={`px-3 py-1.5 rounded-full text-[11px] font-mono whitespace-nowrap border transition-colors ${
+              className={`px-3 py-2 rounded-full text-[11px] font-mono whitespace-nowrap border transition-colors shrink-0 ${
                 selectedField === field
                   ? 'bg-[#0A0A0A] text-white border-[#0A0A0A] font-semibold'
                   : 'bg-white text-neutral-600 border-neutral-200 hover:border-[#0A0A0A]'
@@ -124,9 +124,9 @@ export default function ProjectsPage() {
       </div>
 
       {errorMsg && (
-        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-4 flex items-center justify-between text-xs font-mono font-semibold text-[#0A0A0A]">
-          <span>{errorMsg}</span>
-          <button onClick={() => setErrorMsg(null)} className="px-3 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A]">
+        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs font-mono font-semibold text-[#0A0A0A]">
+          <span className="min-w-0 break-words">{errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)} className="px-3 py-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] shrink-0">
             Dismiss
           </button>
         </div>
@@ -138,7 +138,7 @@ export default function ProjectsPage() {
           Loading local projects from SQLite...
         </div>
       ) : filtered.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-6">
           {filtered.map((project) => (
             <div
               key={project.id}
@@ -202,27 +202,29 @@ export default function ProjectsPage() {
               </div>
 
               {/* Bottom Buttons */}
-              <div className="flex items-center justify-between pt-2">
+              <div className="flex items-center justify-between gap-2 pt-2">
                 <div className="flex items-center gap-1.5">
                   <a
                     href={`/api/projects/${project.id}/export-bundle`}
-                    className="p-2 rounded-full text-neutral-600 hover:text-[#0A0A0A] border border-neutral-200 hover:border-[#0A0A0A] bg-white transition-colors"
+                    className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full text-neutral-600 hover:text-[#0A0A0A] border border-neutral-200 hover:border-[#0A0A0A] bg-white transition-colors"
                     title="Export local project bundle JSON"
+                    aria-label={`Export ${project.title} bundle`}
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-4 h-4" />
                   </a>
                   <button
                     onClick={() => handleDelete(project.id, project.title)}
-                    className="p-2 rounded-full text-neutral-600 hover:text-[#0A0A0A] border border-neutral-200 hover:border-[#0A0A0A] bg-white transition-colors"
+                    className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full text-neutral-600 hover:text-[#0A0A0A] border border-neutral-200 hover:border-[#0A0A0A] bg-white transition-colors"
                     title="Delete project"
+                    aria-label={`Delete ${project.title}`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
 
                 <Link
                   href={`/projects/${project.id}`}
-                  className="flex items-center gap-1 px-4 py-1.5 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 transition-colors"
+                  className="min-h-[40px] flex items-center gap-1 px-4 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 transition-colors whitespace-nowrap"
                 >
                   <span>Workspace</span>
                   <ChevronRight className="w-3.5 h-3.5" />

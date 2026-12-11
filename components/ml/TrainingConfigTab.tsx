@@ -137,11 +137,11 @@ export default function TrainingConfigTab({
             </h2>
           </div>
 
-          <div className="inline-flex bg-[#FAFAFA] border border-neutral-300 p-1 rounded-full font-mono text-xs self-start">
+          <div className="inline-flex flex-wrap bg-[#FAFAFA] border border-neutral-300 p-1 rounded-2xl sm:rounded-full font-mono text-xs self-start max-w-full">
             <button
               type="button"
               onClick={() => setTrainingMode('auto')}
-              className={`px-4 py-1.5 rounded-full font-semibold transition-colors ${
+              className={`min-h-[36px] px-4 py-1.5 rounded-full font-semibold transition-colors ${
                 trainingMode === 'auto' ? 'bg-[#0A0A0A] text-white' : 'text-neutral-600 hover:text-[#0A0A0A]'
               }`}
             >
@@ -150,7 +150,7 @@ export default function TrainingConfigTab({
             <button
               type="button"
               onClick={() => setTrainingMode('manual')}
-              className={`px-4 py-1.5 rounded-full font-semibold transition-colors ${
+              className={`min-h-[36px] px-4 py-1.5 rounded-full font-semibold transition-colors ${
                 trainingMode === 'manual' ? 'bg-[#0A0A0A] text-white' : 'text-neutral-600 hover:text-[#0A0A0A]'
               }`}
             >
@@ -169,8 +169,8 @@ export default function TrainingConfigTab({
         </div>
 
         {/* Core Configuration Controls */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
-          <div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 font-mono">
+          <div className="min-w-0">
             <label className="block text-[10px] font-semibold text-neutral-600 uppercase mb-1">
               ML PARADIGM:
             </label>
@@ -192,7 +192,7 @@ export default function TrainingConfigTab({
           </div>
 
           {!hideTarget && (
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10px] font-semibold text-neutral-600 uppercase mb-1">
                 {taskOverride === 'anomaly_detection' ? 'OPTIONAL GROUND-TRUTH LABEL:' : 'TARGET COLUMN (Y):'}
               </label>
@@ -216,7 +216,7 @@ export default function TrainingConfigTab({
           )}
 
           {taskOverride === 'time_series' && (
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10px] font-semibold text-neutral-600 uppercase mb-1">
                 DATETIME INDEX COLUMN:
               </label>
@@ -234,7 +234,7 @@ export default function TrainingConfigTab({
             </div>
           )}
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-[10px] font-semibold text-neutral-600 uppercase mb-1">
               PRIMARY EVALUATION METRIC:
             </label>
@@ -252,7 +252,7 @@ export default function TrainingConfigTab({
           </div>
 
           {trainingMode === 'auto' ? (
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10px] font-semibold text-neutral-600 uppercase mb-1">
                 COMPUTE &amp; TUNING BUDGET:
               </label>
@@ -272,7 +272,7 @@ export default function TrainingConfigTab({
               </select>
             </div>
           ) : (
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10px] font-semibold text-neutral-600 uppercase mb-1">
                 VALIDATION STRATEGY:
               </label>
@@ -292,7 +292,7 @@ export default function TrainingConfigTab({
 
           {trainingMode === 'manual' && (
             <>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[10px] font-semibold text-neutral-600 uppercase mb-1">
                   CV FOLDS:
                 </label>
@@ -309,7 +309,7 @@ export default function TrainingConfigTab({
                 </select>
               </div>
               {validationStrategy === 'group' && (
-                <div>
+                <div className="min-w-0">
                   <label className="block text-[10px] font-semibold text-neutral-600 uppercase mb-1">
                     SUBJECT / GROUP COLUMN:
                   </label>

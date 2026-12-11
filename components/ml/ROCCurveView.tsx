@@ -40,15 +40,15 @@ export default function ROCCurveView({ rocCurve, rocAuc }: ROCCurveViewProps) {
   const areaD = `${pathD} L ${toX(1)} ${toY(0)} L ${toX(0)} ${toY(0)} Z`;
 
   return (
-    <div className="inline-block bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-      <div className="text-xs font-bold uppercase tracking-wider text-[#0A0A0A] mb-2 flex items-center justify-between gap-4">
+    <div className="w-full max-w-full bg-white border border-neutral-200 rounded-xl p-3 sm:p-4 shadow-xs overflow-hidden">
+      <div className="text-xs font-bold uppercase tracking-wider text-[#0A0A0A] mb-2 flex flex-wrap items-center justify-between gap-2">
         <span>ROC DISCRIMINATION CURVE</span>
-        <span className="px-2.5 py-0.5 rounded-full bg-[#0A0A0A] text-white font-mono font-semibold text-[10px]">
+        <span className="px-2.5 py-0.5 rounded-full bg-[#0A0A0A] text-white font-mono font-semibold text-[10px] shrink-0">
           AUC = {typeof rocAuc === 'number' && Number.isFinite(rocAuc) ? rocAuc.toFixed(3) : '—'}
         </span>
       </div>
 
-      <svg width={size} height={size} className="overflow-visible font-mono text-[9px]">
+      <svg viewBox={`0 0 ${size} ${size}`} className="w-full max-w-[260px] h-auto mx-auto overflow-visible font-mono text-[9px]">
         {/* Shaded Area under curve */}
         <path d={areaD} fill="rgba(10, 10, 10, 0.08)" />
 

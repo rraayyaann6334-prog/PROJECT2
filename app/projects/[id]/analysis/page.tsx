@@ -180,21 +180,21 @@ export default function StatisticalAnalysisPage() {
       </div>
 
       {analysisError && (
-        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-4 flex items-center justify-between text-xs font-mono font-semibold text-[#0A0A0A]">
-          <div className="flex items-center gap-2">
+        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs font-mono font-semibold text-[#0A0A0A]">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <AlertTriangle className="w-4 h-4 text-[#0A0A0A] shrink-0" />
-            <span>{analysisError}</span>
+            <span className="break-words">{analysisError}</span>
           </div>
-          <button onClick={() => setAnalysisError(null)} className="px-3 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A]">
+          <button onClick={() => setAnalysisError(null)} className="px-3.5 py-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] shrink-0">
             Dismiss
           </button>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8">
         {/* Left Column: Test Configuration Form */}
-        <div className="lg:col-span-5 space-y-5">
-          <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
+        <div className="lg:col-span-5 space-y-5 min-w-0">
+          <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
             <div className="text-xs font-mono font-semibold text-[#0A0A0A] uppercase tracking-wider pb-3 border-b border-neutral-200">
               CONFIGURE STATISTICAL TEST
             </div>
@@ -316,13 +316,13 @@ export default function StatisticalAnalysisPage() {
               <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
                 SIGNIFICANCE LEVEL (α):
               </label>
-              <div className="flex gap-2 font-mono text-xs">
+              <div className="flex flex-wrap gap-2 font-mono text-xs">
                 {[0.05, 0.01, 0.001].map((val) => (
                   <button
                     key={val}
                     type="button"
                     onClick={() => setAlpha(val)}
-                    className={`flex-1 py-1.5 rounded-full border transition-colors ${
+                    className={`flex-1 min-w-[82px] min-h-[38px] py-1.5 px-2 rounded-full border transition-colors ${
                       alpha === val
                         ? 'bg-[#0A0A0A] text-white font-semibold border-[#0A0A0A]'
                         : 'bg-white text-neutral-700 border-neutral-300 hover:border-[#0A0A0A]'
@@ -384,9 +384,9 @@ export default function StatisticalAnalysisPage() {
         </div>
 
         {/* Right Column: Active Results Output Card */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="lg:col-span-7 space-y-6 min-w-0">
           {activeResult ? (
-            <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-6">
+            <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-6">
               {/* Result Title & Significance Badge */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3.5 border-b border-neutral-200 gap-2">
                 <div>
@@ -511,9 +511,9 @@ export default function StatisticalAnalysisPage() {
 
               {/* Practical Significance & Effect Size Badge */}
               {activeResult.results?.effectSizeMagnitude && (
-                <div className="p-3.5 rounded-xl bg-[#FAFAFA] border border-neutral-200 flex items-center justify-between text-xs font-mono">
+                <div className="p-3.5 rounded-xl bg-[#FAFAFA] border border-neutral-200 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
                   <span className="text-neutral-600 font-semibold">PRACTICAL / CLINICAL SIGNIFICANCE:</span>
-                  <span className="font-semibold px-3 py-1 rounded-full bg-[#0A0A0A] text-white uppercase">
+                  <span className="font-semibold px-3 py-1 rounded-full bg-[#0A0A0A] text-white uppercase shrink-0">
                     {activeResult.results.effectSizeMagnitude} Effect Size
                   </span>
                 </div>
@@ -523,11 +523,11 @@ export default function StatisticalAnalysisPage() {
               {activeResult.results?.warnings && activeResult.results.warnings.length > 0 && (
                 <div className="p-4 rounded-xl bg-neutral-100 border border-[#0A0A0A] space-y-1 font-mono text-xs">
                   <div className="font-bold text-[#0A0A0A] uppercase flex items-center gap-1.5">
-                    <AlertCircle className="w-4 h-4 text-[#0A0A0A]" />
+                    <AlertCircle className="w-4 h-4 text-[#0A0A0A] shrink-0" />
                     <span>Statistical Assumption Diagnostics</span>
                   </div>
                   {activeResult.results.warnings.map((w: string, i: number) => (
-                    <div key={i} className="text-neutral-700 text-[11px]">
+                    <div key={i} className="text-neutral-700 text-[11px] break-words">
                       • {w}
                     </div>
                   ))}
@@ -536,14 +536,14 @@ export default function StatisticalAnalysisPage() {
 
               {/* Formal APA Manuscript Statement Card */}
               <div className="p-4 rounded-xl bg-[#FAFAFA] border border-neutral-200 space-y-2.5">
-                <div className="flex items-center justify-between text-xs font-mono font-semibold text-neutral-700">
-                  <span className="flex items-center gap-1.5">
-                    <BookOpen className="w-3.5 h-3.5 text-[#0A0A0A]" />
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono font-semibold text-neutral-700">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <BookOpen className="w-3.5 h-3.5 text-[#0A0A0A] shrink-0" />
                     <span>APA / NATURE PUBLICATION STATEMENT</span>
                   </span>
                   <button
                     onClick={copyApaString}
-                    className="flex items-center gap-1 px-3 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px]"
+                    className="min-h-[34px] flex items-center gap-1 px-3 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] shrink-0"
                   >
                     {copied ? <Check className="w-3 h-3 text-[#0A0A0A]" /> : <Copy className="w-3 h-3" />}
                     <span>{copied ? 'COPIED' : 'COPY'}</span>
@@ -630,15 +630,15 @@ export default function StatisticalAnalysisPage() {
                         });
                       } catch {}
                     }}
-                    className="py-3 flex items-center justify-between hover:bg-[#FAFAFA] px-2.5 rounded-lg cursor-pointer transition-colors"
+                    className="py-3 flex flex-wrap items-center justify-between gap-2 hover:bg-[#FAFAFA] px-2.5 rounded-lg cursor-pointer transition-colors"
                   >
-                    <div>
-                      <div className="font-bold text-[#0A0A0A]">{a.title}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-[#0A0A0A] break-words">{a.title}</div>
                       <div className="text-[10px] text-neutral-500 uppercase">
                         {a.analysisType} • {new Date(a.createdAt).toLocaleDateString()}
                       </div>
                     </div>
-                    <span className="text-xs text-neutral-500 hover:text-[#0A0A0A]">
+                    <span className="text-xs text-neutral-500 hover:text-[#0A0A0A] shrink-0 whitespace-nowrap">
                       Load Results →
                     </span>
                   </div>

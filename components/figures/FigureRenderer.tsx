@@ -92,14 +92,14 @@ export default function FigureRenderer({
 
   return (
     <div
-      className="relative inline-block bg-white border border-neutral-200 rounded-2xl p-4 shadow-xs select-none max-w-full"
+      className="relative w-full max-w-full bg-white border border-neutral-200 rounded-2xl p-3 sm:p-4 shadow-xs select-none overflow-hidden"
       data-figure-id={figureId}
     >
       {/* Figure Header Bar */}
-      <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-neutral-200">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 border-b border-neutral-200">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           {config.panelLabel && (
-            <span className="px-2 py-0.5 rounded-full bg-[#0A0A0A] text-white font-bold text-xs">
+            <span className="px-2 py-0.5 rounded-full bg-[#0A0A0A] text-white font-bold text-xs shrink-0">
               {config.panelLabel}
             </span>
           )}
@@ -116,15 +116,16 @@ export default function FigureRenderer({
       </div>
 
       {/* Vector SVG Publication Canvas */}
-      <svg
-        ref={svgRef}
-        data-figure-id={figureId}
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        className="max-w-full h-auto font-sans"
-        style={{ fontFamily: preset.fontFamily }}
-      >
+      <div className="w-full flex justify-center">
+        <svg
+          ref={svgRef}
+          data-figure-id={figureId}
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          className="w-full h-auto max-w-full font-sans"
+          style={{ maxWidth: `${width}px`, fontFamily: preset.fontFamily }}
+        >
         <rect width={width} height={height} fill="#FFFFFF" />
 
         {config.panelLabel && (
@@ -783,6 +784,7 @@ export default function FigureRenderer({
           )}
         </g>
       </svg>
+      </div>
     </div>
   );
 }

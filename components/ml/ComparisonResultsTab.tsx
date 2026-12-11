@@ -129,7 +129,7 @@ export default function ComparisonResultsTab({
             <button
               type="button"
               onClick={onOpenExplainability}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono font-semibold"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono font-semibold"
             >
               <Eye className="w-3 h-3" />
               <span>Inspect XAI →</span>
@@ -137,7 +137,7 @@ export default function ComparisonResultsTab({
             <button
               type="button"
               onClick={onOpenHistory}
-              className="px-3 py-1 rounded-full bg-[#0A0A0A] text-white text-[10px] font-mono font-semibold"
+              className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#0A0A0A] text-white text-[10px] font-mono font-semibold"
             >
               Downloads &amp; Deployment →
             </button>

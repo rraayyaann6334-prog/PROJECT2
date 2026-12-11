@@ -65,14 +65,14 @@ function SvgScatterPlot({
   const clusterShades = ['#0A0A0A', '#737373', '#D4D4D4', '#404040', '#A3A3A3', '#171717'];
 
   return (
-    <div className="bg-white border border-neutral-200 rounded-xl p-4">
-      <div className="flex items-center justify-between mb-2">
+    <div className="bg-white border border-neutral-200 rounded-xl p-3 sm:p-4 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <span className="text-[11px] font-bold uppercase tracking-wider text-[#0A0A0A]">
           {title}
         </span>
         {subtitle && <span className="text-[10px] font-mono text-neutral-500">{subtitle}</span>}
       </div>
-      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-56 font-mono text-[9px]">
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto max-h-[260px] font-mono text-[9px]">
         <line x1={padL} y1={padT + ph} x2={padL + pw} y2={padT + ph} stroke="#0A0A0A" strokeWidth={1.1} />
         <line x1={padL} y1={padT} x2={padL} y2={padT + ph} stroke="#0A0A0A" strokeWidth={1.1} />
 
@@ -155,14 +155,14 @@ function SvgPRCurve({ prCurve, prAuc }: { prCurve?: any[]; prAuc?: number | null
   const pathD = prCurve.map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${toX(pt.recall)} ${toY(pt.precision)}`).join(' ');
 
   return (
-    <div className="bg-white border border-neutral-200 rounded-xl p-4">
-      <div className="text-xs font-bold uppercase tracking-wider text-[#0A0A0A] mb-2 flex items-center justify-between">
+    <div className="bg-white border border-neutral-200 rounded-xl p-3 sm:p-4 min-w-0">
+      <div className="text-xs font-bold uppercase tracking-wider text-[#0A0A0A] mb-2 flex flex-wrap items-center justify-between gap-2">
         <span>PRECISION–RECALL CURVE</span>
-        <span className="px-2.5 py-0.5 rounded-full bg-[#0A0A0A] text-white font-mono text-[10px]">
+        <span className="px-2.5 py-0.5 rounded-full bg-[#0A0A0A] text-white font-mono text-[10px] shrink-0">
           PR-AUC = {prAuc !== undefined && prAuc !== null ? prAuc.toFixed(3) : '—'}
         </span>
       </div>
-      <svg width={size} height={size} className="overflow-visible font-mono text-[9px]">
+      <svg viewBox={`0 0 ${size} ${size}`} className="w-full max-w-[260px] h-auto mx-auto overflow-visible font-mono text-[9px]">
         <line x1={toX(0)} y1={toY(0)} x2={toX(1)} y2={toY(0)} stroke="#0A0A0A" strokeWidth={1.2} />
         <line x1={toX(0)} y1={toY(0)} x2={toX(0)} y2={toY(1)} stroke="#0A0A0A" strokeWidth={1.2} />
         <path d={pathD} fill="none" stroke="#0A0A0A" strokeWidth={2} />
@@ -201,17 +201,17 @@ function SvgLearningCurve({ points }: { points?: { trainSamples: number; trainSc
   const valPath = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(p.trainSamples)} ${toY(p.valScore)}`).join(' ');
 
   return (
-    <div className="bg-white border border-neutral-200 rounded-xl p-4">
-      <div className="flex items-center justify-between mb-2">
+    <div className="bg-white border border-neutral-200 rounded-xl p-3 sm:p-4 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <span className="text-[11px] font-bold uppercase tracking-wider text-[#0A0A0A]">
           LEARNING CURVE (TRAIN VS CV VALIDATION)
         </span>
-        <div className="flex items-center gap-3 text-[10px] font-mono text-neutral-600">
+        <div className="flex items-center gap-3 text-[10px] font-mono text-neutral-600 shrink-0">
           <span>── Val Score</span>
           <span>- - Train Score</span>
         </div>
       </div>
-      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-48 font-mono text-[9px]">
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto max-h-[240px] font-mono text-[9px]">
         <line x1={padL} y1={padT + ph} x2={padL + pw} y2={padT + ph} stroke="#0A0A0A" strokeWidth={1.1} />
         <line x1={padL} y1={padT} x2={padL} y2={padT + ph} stroke="#0A0A0A" strokeWidth={1.1} />
         <path d={trainPath} fill="none" stroke="#737373" strokeWidth={1.6} strokeDasharray="4 3" />
@@ -285,13 +285,13 @@ function SvgForecastChart({ forecastData }: { forecastData?: { history: any[]; f
         <span className="text-[11px] font-bold uppercase tracking-wider text-[#0A0A0A]">
           CHRONOLOGICAL HOLD-OUT FORECAST VS ACTUALS
         </span>
-        <div className="flex items-center gap-4 text-[10px] font-mono text-neutral-600">
+        <div className="flex flex-wrap items-center gap-4 text-[10px] font-mono text-neutral-600">
           <span>── Observed Actual</span>
           <span>- - Forecasted Mean</span>
           {hasCi && <span>■ 95% Interval</span>}
         </div>
       </div>
-      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-56 font-mono text-[9px]">
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto max-h-[260px] font-mono text-[9px]">
         <line x1={padL} y1={padT + ph} x2={padL + pw} y2={padT + ph} stroke="#0A0A0A" strokeWidth={1.1} />
         <line x1={padL} y1={padT} x2={padL} y2={padT + ph} stroke="#0A0A0A" strokeWidth={1.1} />
         {hist.length > 0 && (
@@ -328,12 +328,12 @@ export default function AutoMlCharts({ taskType, model, leaderboard, primaryMetr
     <div className="space-y-5">
       {/* Multi-Model Monochrome Comparison Bar Chart */}
       {leaderboard.length > 1 && (
-        <div className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between border-b border-neutral-100 pb-2">
+        <div className="bg-white border border-neutral-200 rounded-xl p-3 sm:p-4 space-y-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#0A0A0A]">
               MODEL PERFORMANCE & LATENCY COMPARISON ({primaryMetric.toUpperCase()})
             </span>
-            <span className="text-[10px] font-mono text-neutral-500">
+            <span className="text-[10px] font-mono text-neutral-500 shrink-0">
               {leaderboard.length} Trained Candidates
             </span>
           </div>
@@ -344,11 +344,11 @@ export default function AutoMlCharts({ taskType, model, leaderboard, primaryMetr
               const isSelected = item.algorithm === model.algorithm;
               return (
                 <div key={item.algorithm} className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className={isSelected ? 'font-bold text-[#0A0A0A]' : 'text-neutral-600'}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className={`min-w-0 break-words ${isSelected ? 'font-bold text-[#0A0A0A]' : 'text-neutral-600'}`}>
                       #{item.rank} {item.algorithmLabel} {item.isRecommended ? '• RECOMMENDED' : ''}
                     </span>
-                    <span className="font-bold text-[#0A0A0A]">
+                    <span className="font-bold text-[#0A0A0A] shrink-0">
                       {sc.toFixed(4)} <span className="text-neutral-400 font-normal">({item.trainingDurationMs} ms)</span>
                     </span>
                   </div>

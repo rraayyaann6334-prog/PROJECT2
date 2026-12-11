@@ -174,12 +174,12 @@ export default function DataCleaningWorkspace() {
       </div>
 
       {pipelineError && (
-        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-4 flex items-center justify-between text-xs font-mono font-semibold text-[#0A0A0A]">
-          <div className="flex items-center gap-2">
+        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs font-mono font-semibold text-[#0A0A0A]">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <AlertTriangle className="w-4 h-4 text-[#0A0A0A] shrink-0" />
-            <span>{pipelineError}</span>
+            <span className="break-words">{pipelineError}</span>
           </div>
-          <button onClick={() => setPipelineError(null)} className="px-3 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A]">
+          <button onClick={() => setPipelineError(null)} className="px-3 py-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] shrink-0">
             Dismiss
           </button>
         </div>
@@ -188,13 +188,13 @@ export default function DataCleaningWorkspace() {
       {pipelineSuccess && (
         <div className="bg-neutral-50 border border-neutral-300 border-l-4 border-l-[#0A0A0A] rounded-xl p-4 flex items-center gap-2 text-xs font-mono font-semibold text-[#0A0A0A]">
           <CheckCircle2 className="w-4 h-4 text-[#0A0A0A] shrink-0" />
-          <span>{pipelineSuccess}</span>
+          <span className="min-w-0 break-words">{pipelineSuccess}</span>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8">
         {/* Left Column: Step Builder */}
-        <div className="lg:col-span-7 bg-white border border-neutral-200 rounded-2xl p-6 shadow-xs space-y-4">
+        <div className="lg:col-span-7 bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-4 min-w-0">
           <div className="text-xs font-mono font-semibold text-[#0A0A0A] uppercase tracking-wider pb-3 border-b border-neutral-200">
             CONFIGURE TRANSFORMATION STEP
           </div>
@@ -402,16 +402,16 @@ export default function DataCleaningWorkspace() {
         </div>
 
         {/* Right Column: Execution Queue */}
-        <div className="lg:col-span-5 bg-white border border-neutral-200 rounded-2xl p-6 shadow-xs flex flex-col justify-between">
+        <div className="lg:col-span-5 bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col justify-between min-w-0">
           <div>
-            <div className="flex items-center justify-between pb-3 mb-3 border-b border-neutral-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-neutral-200">
               <span className="text-xs font-mono font-semibold text-[#0A0A0A] uppercase tracking-wider">
                 QUEUED STEPS ({steps.length})
               </span>
               {steps.length > 0 && (
                 <button
                   onClick={() => setSteps([])}
-                  className="text-[10px] font-mono text-neutral-600 hover:text-[#0A0A0A] hover:underline flex items-center gap-1"
+                  className="text-[10px] font-mono text-neutral-600 hover:text-[#0A0A0A] hover:underline flex items-center gap-1 py-1 px-2 shrink-0"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>CLEAR</span>
@@ -426,17 +426,18 @@ export default function DataCleaningWorkspace() {
                     key={st.id}
                     className="p-3 rounded-xl bg-[#FAFAFA] border border-neutral-200 flex items-start justify-between gap-2"
                   >
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="text-[10px] font-mono text-neutral-500 font-semibold">
                         STEP {idx + 1}
                       </div>
-                      <div className="text-xs font-bold text-[#0A0A0A] mt-0.5">
+                      <div className="text-xs font-bold text-[#0A0A0A] mt-0.5 break-words">
                         {st.description}
                       </div>
                     </div>
                     <button
                       onClick={() => handleRemoveStep(st.id)}
-                      className="text-neutral-400 hover:text-[#0A0A0A]"
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-neutral-400 hover:text-[#0A0A0A] hover:bg-white shrink-0"
+                      aria-label={`Remove step ${idx + 1}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

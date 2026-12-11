@@ -201,15 +201,15 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-5 sm:px-8 py-10 space-y-8">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8 min-w-0">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-200 pb-5">
-        <div>
+        <div className="min-w-0">
           <div className="text-[11px] font-mono font-medium text-neutral-500 uppercase tracking-widest mb-1.5">
             LOCAL RUNTIME CONFIGURATION
           </div>
-          <h1 className="text-3xl font-extrabold text-[#0A0A0A] tracking-tight flex items-center gap-2.5">
-            <Settings className="w-7 h-7 text-[#0A0A0A]" />
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] tracking-tight flex items-center gap-2.5">
+            <Settings className="w-6 h-6 sm:w-7 sm:h-7 text-[#0A0A0A] shrink-0" />
             <span>Platform Settings</span>
           </h1>
           <p className="text-xs text-neutral-500 font-mono mt-1">
@@ -220,16 +220,16 @@ export default function SettingsPage() {
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* Groq Cloud AI Configuration (Primary) */}
-        <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
-            <div className="flex items-center gap-2">
-              <Cpu className="w-5 h-5 text-[#0A0A0A]" />
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-neutral-200">
+            <div className="flex items-center gap-2 min-w-0">
+              <Cpu className="w-5 h-5 text-[#0A0A0A] shrink-0" />
               <h3 className="font-bold text-sm uppercase tracking-wider text-[#0A0A0A]">
                 GROQ CLOUD AI ENGINE (PRIMARY)
               </h3>
             </div>
             <div
-              className={`px-3 py-1 rounded-full text-[10px] font-mono font-semibold border uppercase ${
+              className={`px-3 py-1 rounded-full text-[10px] font-mono font-semibold border uppercase shrink-0 max-w-full truncate ${
                 groqConfigured
                   ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
                   : 'bg-neutral-100 text-neutral-600 border-neutral-300'
@@ -243,22 +243,22 @@ export default function SettingsPage() {
             Answers general questions, research doubts, uploaded document queries, and live web search via Groq high-speed inference. Keys stay strictly server-side in <code className="bg-neutral-100 px-1.5 py-0.5 rounded border border-neutral-200">.env</code>.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-            <div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+            <div className="min-w-0">
               <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
                 ACTIVE AI PROVIDER:
               </label>
               <select
                 value={aiProvider}
                 onChange={(e) => setAiProvider(e.target.value as 'groq' | 'openai')}
-                className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
               >
                 <option value="groq">Groq Cloud AI (Recommended)</option>
                 <option value="openai">OpenAI Direct API</option>
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
                 GROQ API KEY:
               </label>
@@ -267,18 +267,18 @@ export default function SettingsPage() {
                 value={groqApiKey}
                 onChange={(e) => setGroqApiKey(e.target.value)}
                 placeholder={groqConfigured ? `Current: ${groqMaskedKey} (Update key)` : 'gsk_...'}
-                className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
                 GROQ MODEL:
               </label>
               <select
                 value={groqModel}
                 onChange={(e) => setGroqModel(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
               >
                 <option value="openai/gpt-oss-120b">openai/gpt-oss-120b (Primary 120B + Web Search + Reasoning)</option>
                 <option value="openai/gpt-oss-20b">openai/gpt-oss-20b (Fast 20B + Web Search + Reasoning)</option>
@@ -290,16 +290,16 @@ export default function SettingsPage() {
         </div>
 
         {/* Optional OpenAI API Configuration */}
-        <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
-            <div className="flex items-center gap-2">
-              <Cpu className="w-5 h-5 text-[#0A0A0A]" />
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-neutral-200">
+            <div className="flex items-center gap-2 min-w-0">
+              <Cpu className="w-5 h-5 text-[#0A0A0A] shrink-0" />
               <h3 className="font-bold text-sm uppercase tracking-wider text-[#0A0A0A]">
                 OPTIONAL OPENAI API FALLBACK
               </h3>
             </div>
             <div
-              className={`px-3 py-1 rounded-full text-[10px] font-mono font-semibold border uppercase ${
+              className={`px-3 py-1 rounded-full text-[10px] font-mono font-semibold border uppercase shrink-0 max-w-full truncate ${
                 openaiConfigured
                   ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
                   : 'bg-neutral-100 text-neutral-600 border-neutral-300'
@@ -313,8 +313,8 @@ export default function SettingsPage() {
             Powers the AI Research Assistant with OpenAI language models. Keys are stored exclusively on this machine in <code className="bg-neutral-100 px-1.5 py-0.5 rounded border border-neutral-200">.env</code> and are never exposed to client-side browsers.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            <div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+            <div className="min-w-0">
               <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
                 OPENAI API KEY:
               </label>
@@ -323,21 +323,21 @@ export default function SettingsPage() {
                 value={openaiApiKey}
                 onChange={(e) => setOpenaiApiKey(e.target.value)}
                 placeholder={openaiConfigured ? `Current: ${openaiMaskedKey} (Enter new key to update)` : 'sk-... or key_...'}
-                className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
               />
               <span className="text-[10px] text-neutral-500 font-mono mt-1 block">
                 {openaiConfigured ? `✓ API key currently loaded into backend environment.` : 'Leave blank to use the local deterministic scientific engine.'}
               </span>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
                 MODEL SELECTION:
               </label>
               <select
                 value={openaiModel}
                 onChange={(e) => setOpenaiModel(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
               >
                 <option value="gpt-6.2-sol">gpt-6.2-sol (Primary • Responses API + Web Search + Reasoning)</option>
                 <option value="gpt-6.2-sol-healthcare">gpt-6.2-sol-healthcare (Biomedical & Clinical Specialization)</option>
@@ -349,16 +349,16 @@ export default function SettingsPage() {
         </div>
 
         {/* AI & Ollama Configuration */}
-        <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
-            <div className="flex items-center gap-2">
-              <Cpu className="w-5 h-5 text-[#0A0A0A]" />
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-neutral-200">
+            <div className="flex items-center gap-2 min-w-0">
+              <Cpu className="w-5 h-5 text-[#0A0A0A] shrink-0" />
               <h3 className="font-bold text-sm uppercase tracking-wider text-[#0A0A0A]">
                 LOCAL AI &amp; OLLAMA CONFIGURATION
               </h3>
             </div>
             <div
-              className={`px-3 py-1 rounded-full text-[10px] font-mono font-semibold border uppercase ${
+              className={`px-3 py-1 rounded-full text-[10px] font-mono font-semibold border uppercase shrink-0 ${
                 ollamaStatus.online
                   ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
                   : 'bg-neutral-100 text-neutral-600 border-neutral-300'
@@ -372,8 +372,8 @@ export default function SettingsPage() {
             ResearchMate employs a provider-independent AI architecture. If local Ollama is active on your machine, you can select any installed model. If Ollama is offline, the built-in deterministic scientific reasoning engine functions seamlessly without requiring internet access.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-            <div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+            <div className="min-w-0">
               <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
                 OLLAMA HTTP ENDPOINT:
               </label>
@@ -381,11 +381,11 @@ export default function SettingsPage() {
                 type="text"
                 value={ollamaEndpoint}
                 onChange={(e) => setOllamaEndpoint(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
                 DEFAULT MODEL IDENTIFIER:
               </label>
@@ -393,7 +393,7 @@ export default function SettingsPage() {
                 <select
                   value={ollamaModel}
                   onChange={(e) => setOllamaModel(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
                 >
                   {availableModels.map((m) => (
                     <option key={m} value={m}>
@@ -407,18 +407,18 @@ export default function SettingsPage() {
                   value={ollamaModel}
                   onChange={(e) => setOllamaModel(e.target.value)}
                   placeholder="e.g. llama3, mistral, deepseek-r1"
-                  className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
                 />
               )}
             </div>
           </div>
 
-          <div className="pt-2 flex items-center gap-3">
+          <div className="pt-2 flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={handleTestOllama}
               disabled={pinging}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#0A0A0A] text-xs font-semibold border border-neutral-300 hover:border-[#0A0A0A] transition-colors"
+              className="min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#0A0A0A] text-xs font-semibold border border-neutral-300 hover:border-[#0A0A0A] transition-colors shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${pinging ? 'animate-spin' : ''}`} />
               <span>Test Local Connection</span>
@@ -432,23 +432,23 @@ export default function SettingsPage() {
         </div>
 
         {/* Publication Figure & DPI Defaults */}
-        <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
           <div className="flex items-center gap-2 pb-3 border-b border-neutral-200">
-            <Palette className="w-5 h-5 text-[#0A0A0A]" />
+            <Palette className="w-5 h-5 text-[#0A0A0A] shrink-0" />
             <h3 className="font-bold text-sm uppercase tracking-wider text-[#0A0A0A]">
               JOURNAL STANDARDS &amp; RASTER DPI DEFAULTS
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="min-w-0">
               <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
                 DEFAULT JOURNAL COMPLIANCE RULE:
               </label>
               <select
                 value={journalPreset}
                 onChange={(e) => setJournalPreset(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-semibold focus:outline-none focus:border-[#0A0A0A]"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-semibold focus:outline-none focus:border-[#0A0A0A]"
               >
                 {Object.values(JOURNAL_PRESETS).map((p) => (
                   <option key={p.id} value={p.id}>
@@ -458,15 +458,15 @@ export default function SettingsPage() {
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
                 DEFAULT RASTER EXPORT RESOLUTION:
               </label>
-              <div className="flex gap-3 pt-1">
+              <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
                 {[300, 600].map((dpi) => (
                   <label
                     key={dpi}
-                    className={`flex-1 p-2.5 rounded-xl border text-center font-mono text-xs cursor-pointer transition-colors ${
+                    className={`flex-1 min-h-[42px] flex items-center justify-center p-2.5 rounded-xl border text-center font-mono text-xs cursor-pointer transition-colors ${
                       defaultDpi === dpi
                         ? 'bg-[#0A0A0A] text-white font-semibold border-[#0A0A0A]'
                         : 'bg-[#FAFAFA] text-neutral-700 border-neutral-200 hover:border-neutral-400'
@@ -488,15 +488,15 @@ export default function SettingsPage() {
         </div>
 
         {/* Local Security & Privacy */}
-        <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
-            <div className="flex items-center gap-2">
-              <Lock className="w-5 h-5 text-[#0A0A0A]" />
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-6 shadow-[0_12px_36px_-16px_rgba(0,0,0,0.08)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-neutral-200">
+            <div className="flex items-center gap-2 min-w-0">
+              <Lock className="w-5 h-5 text-[#0A0A0A] shrink-0" />
               <h3 className="font-bold text-sm uppercase tracking-wider text-[#0A0A0A]">
                 OFFLINE ACCESS &amp; LOCAL PIN PROTECTION
               </h3>
             </div>
-            <span className="text-[10px] font-mono text-neutral-500 font-semibold">
+            <span className="text-[10px] font-mono text-neutral-500 font-semibold shrink-0">
               NO EXTERNAL AUTH PROVIDER
             </span>
           </div>
@@ -506,9 +506,9 @@ export default function SettingsPage() {
               type="checkbox"
               checked={localPinProtected}
               onChange={(e) => setLocalPinProtected(e.target.checked)}
-              className="w-4 h-4 accent-[#0A0A0A]"
+              className="w-4 h-4 accent-[#0A0A0A] shrink-0"
             />
-            <div>
+            <div className="min-w-0">
               <div className="text-xs font-bold text-[#0A0A0A]">
                 Require Local PIN / Password on Startup
               </div>
@@ -528,22 +528,22 @@ export default function SettingsPage() {
                 value={pinCode}
                 onChange={(e) => setPinCode(e.target.value)}
                 placeholder="Enter 4-6 digit numeric PIN"
-                className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
               />
             </div>
           )}
         </div>
 
         {/* Save Bar */}
-        <div className="flex items-center justify-between pt-2">
+        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
           {successMsg ? (
             <div className="flex items-center gap-1.5 text-xs font-mono font-semibold text-[#0A0A0A]">
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{successMsg}</span>
             </div>
           ) : errorMsg ? (
             <div className="flex items-center gap-1.5 text-xs font-mono font-semibold text-[#0A0A0A]">
-              <AlertTriangle className="w-4 h-4" />
+              <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           ) : (
@@ -553,7 +553,7 @@ export default function SettingsPage() {
           <button
             type="submit"
             disabled={saving}
-            className="flex items-center gap-2 px-7 py-3 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 hover:-translate-y-0.5 transition-all shadow-xs disabled:opacity-50"
+            className="w-full sm:w-auto min-h-[44px] flex items-center justify-center gap-2 px-7 py-3 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 hover:-translate-y-0.5 transition-all shadow-xs disabled:opacity-50 shrink-0"
           >
             <Save className="w-4 h-4" />
             <span>{saving ? 'Saving...' : 'Save Configuration'}</span>

@@ -459,7 +459,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto min-w-0">
           {isStandalone && projects.length > 0 && (
             <select
               value={projectId}
@@ -468,7 +468,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
                 setAnalysisData(null);
                 setJobResults(null);
               }}
-              className="px-3.5 py-2 rounded-full bg-white border border-neutral-300 text-xs font-mono font-semibold text-[#0A0A0A] focus:outline-none focus:border-[#0A0A0A]"
+              className="w-full sm:w-auto max-w-full min-w-0 px-3.5 py-2 rounded-full bg-white border border-neutral-300 text-xs font-mono font-semibold text-[#0A0A0A] focus:outline-none focus:border-[#0A0A0A]"
               aria-label="Select Workspace Project"
             >
               {projects.map((p) => (
@@ -487,7 +487,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
                 setTaskOverride('');
                 setTargetOverride('');
               }}
-              className="px-3.5 py-2 rounded-full bg-[#FAFAFA] border border-neutral-300 text-xs font-mono font-semibold text-[#0A0A0A]"
+              className="w-full sm:w-auto max-w-full min-w-0 px-3.5 py-2 rounded-full bg-[#FAFAFA] border border-neutral-300 text-xs font-mono font-semibold text-[#0A0A0A]"
               aria-label="Active Dataset"
             >
               {datasets.map((d) => (
@@ -498,7 +498,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
             </select>
           )}
 
-          <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-mono font-semibold hover:bg-neutral-800 cursor-pointer">
+          <label className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-mono font-semibold hover:bg-neutral-800 cursor-pointer shrink-0">
             {uploadingDataset ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
             <span>{uploadingDataset ? 'Uploading CSV...' : 'Upload CSV / Excel'}</span>
             <input
@@ -515,7 +515,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
       {/* 8-Tab Navigation Bar */}
       <nav
         aria-label="AutoML Studio Sections"
-        className="flex flex-wrap items-center justify-between gap-1 bg-white border border-neutral-200 p-1.5 rounded-2xl shadow-xs"
+        className="flex items-center sm:flex-wrap sm:justify-between gap-1.5 overflow-x-auto sm:overflow-visible no-scrollbar bg-white border border-neutral-200 p-1.5 rounded-2xl shadow-xs max-w-full"
       >
         {STUDIO_TABS.map((t) => {
           const Icon = t.icon;
@@ -525,7 +525,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-sans font-semibold whitespace-nowrap transition-all ${
+              className={`min-h-[38px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-sans font-semibold whitespace-nowrap shrink-0 transition-all ${
                 active
                   ? 'bg-[#0A0A0A] text-white shadow-xs'
                   : 'text-neutral-600 hover:text-[#0A0A0A] hover:bg-neutral-100'
@@ -544,14 +544,14 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
       </nav>
 
       {mlError && (
-        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-4 flex items-center justify-between text-xs font-mono font-semibold text-[#0A0A0A]">
-          <div className="flex items-center gap-2">
+        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs font-mono font-semibold text-[#0A0A0A]">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{mlError}</span>
+            <span className="break-words">{mlError}</span>
           </div>
           <button
             onClick={() => setMlError(null)}
-            className="px-3 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A]"
+            className="px-3 py-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] shrink-0"
           >
             Dismiss
           </button>
@@ -561,7 +561,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
       {/* TAB 1: OVERVIEW */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 font-mono">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4 font-mono">
             <div className="p-5 rounded-2xl bg-white border border-neutral-200 space-y-1">
               <div className="text-[10px] text-neutral-500 uppercase">ACTIVE DATASET</div>
               <div className="text-base font-extrabold text-[#0A0A0A] truncate">
@@ -689,7 +689,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 font-mono text-[11px]">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 font-mono text-[11px]">
               {libEntries.map(([name, info]) => {
                 const ok = Boolean(info?.installed);
                 return (

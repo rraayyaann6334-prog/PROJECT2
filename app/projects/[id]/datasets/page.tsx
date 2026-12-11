@@ -148,19 +148,19 @@ export default function ProjectDatasetsPage() {
 
       {/* Error Alert */}
       {errorMessage && (
-        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-2xl p-4 flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
+        <div className="bg-neutral-100 border border-[#0A0A0A] rounded-2xl p-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
             <AlertTriangle className="w-5 h-5 text-[#0A0A0A] shrink-0 mt-0.5" />
-            <div>
+            <div className="min-w-0">
               <div className="text-xs font-mono font-bold text-[#0A0A0A] uppercase tracking-wider">
                 Upload Encountered An Issue
               </div>
-              <p className="text-sm font-medium text-neutral-700 mt-0.5">{errorMessage}</p>
+              <p className="text-sm font-medium text-neutral-700 mt-0.5 break-words">{errorMessage}</p>
             </div>
           </div>
           <button
             onClick={() => setErrorMessage(null)}
-            className="text-xs font-mono font-semibold text-[#0A0A0A] uppercase px-3 py-1 rounded-full border border-neutral-300 bg-white hover:border-[#0A0A0A]"
+            className="min-h-[38px] text-xs font-mono font-semibold text-[#0A0A0A] uppercase px-3.5 py-1.5 rounded-full border border-neutral-300 bg-white hover:border-[#0A0A0A] shrink-0"
           >
             Dismiss
           </button>
@@ -174,7 +174,7 @@ export default function ProjectDatasetsPage() {
         onDragLeave={handleDrag}
         onDrop={handleDrop}
         onClick={() => fileInputRef.current?.click()}
-        className={`bg-white border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all ${
+        className={`bg-white border-2 border-dashed rounded-2xl p-6 sm:p-10 text-center cursor-pointer transition-all ${
           dragActive
             ? 'border-[#0A0A0A] bg-neutral-100 scale-[0.99]'
             : 'border-neutral-300 hover:border-[#0A0A0A] hover:bg-[#FAFAFA]'
@@ -217,31 +217,31 @@ export default function ProjectDatasetsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => handleSeed('clinical_trial')}
-            className="px-3 py-1.5 rounded-full bg-[#FAFAFA] text-[#0A0A0A] text-[11px] font-semibold border border-neutral-300 hover:bg-[#0A0A0A] hover:text-white hover:border-[#0A0A0A] transition-colors"
+            className="min-h-[38px] px-3.5 py-2 rounded-full bg-[#FAFAFA] text-[#0A0A0A] text-[11px] font-semibold border border-neutral-300 hover:bg-[#0A0A0A] hover:text-white hover:border-[#0A0A0A] transition-colors"
           >
             + Clinical Trial
           </button>
           <button
             onClick={() => handleSeed('wisconsin_breast_cancer')}
-            className="px-3 py-1.5 rounded-full bg-[#FAFAFA] text-[#0A0A0A] text-[11px] font-semibold border border-neutral-300 hover:bg-[#0A0A0A] hover:text-white hover:border-[#0A0A0A] transition-colors"
+            className="min-h-[38px] px-3.5 py-2 rounded-full bg-[#FAFAFA] text-[#0A0A0A] text-[11px] font-semibold border border-neutral-300 hover:bg-[#0A0A0A] hover:text-white hover:border-[#0A0A0A] transition-colors"
           >
             + Breast Cancer (WDBC)
           </button>
           <button
             onClick={() => handleSeed('gene_expression')}
-            className="px-3 py-1.5 rounded-full bg-[#FAFAFA] text-[#0A0A0A] text-[11px] font-semibold border border-neutral-300 hover:bg-[#0A0A0A] hover:text-white hover:border-[#0A0A0A] transition-colors"
+            className="min-h-[38px] px-3.5 py-2 rounded-full bg-[#FAFAFA] text-[#0A0A0A] text-[11px] font-semibold border border-neutral-300 hover:bg-[#0A0A0A] hover:text-white hover:border-[#0A0A0A] transition-colors"
           >
             + Cancer Genomics
           </button>
           <button
             onClick={() => handleSeed('climate_timeseries')}
-            className="px-3 py-1.5 rounded-full bg-[#FAFAFA] text-[#0A0A0A] text-[11px] font-semibold border border-neutral-300 hover:bg-[#0A0A0A] hover:text-white hover:border-[#0A0A0A] transition-colors"
+            className="min-h-[38px] px-3.5 py-2 rounded-full bg-[#FAFAFA] text-[#0A0A0A] text-[11px] font-semibold border border-neutral-300 hover:bg-[#0A0A0A] hover:text-white hover:border-[#0A0A0A] transition-colors"
           >
             + Climate Series
           </button>
           <button
             onClick={() => handleSeed('perovskite_solar')}
-            className="px-3 py-1.5 rounded-full bg-[#FAFAFA] text-[#0A0A0A] text-[11px] font-semibold border border-neutral-300 hover:bg-[#0A0A0A] hover:text-white hover:border-[#0A0A0A] transition-colors"
+            className="min-h-[38px] px-3.5 py-2 rounded-full bg-[#FAFAFA] text-[#0A0A0A] text-[11px] font-semibold border border-neutral-300 hover:bg-[#0A0A0A] hover:text-white hover:border-[#0A0A0A] transition-colors"
           >
             + Perovskite Solar
           </button>
@@ -340,27 +340,29 @@ export default function ProjectDatasetsPage() {
                         <div className="flex items-center justify-end gap-1.5">
                           <Link
                             href={`/projects/${projectId}/datasets/${d.id}`}
-                            className="px-3 py-1 rounded-full bg-white text-xs font-semibold border border-neutral-300 hover:border-[#0A0A0A] transition-colors"
+                            className="min-h-[36px] inline-flex items-center px-3.5 py-1.5 rounded-full bg-white text-xs font-semibold border border-neutral-300 hover:border-[#0A0A0A] transition-colors whitespace-nowrap"
                           >
                             Explorer
                           </Link>
                           <Link
                             href={`/projects/${projectId}/datasets/${d.id}/clean`}
-                            className="px-3 py-1 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 transition-colors"
+                            className="min-h-[36px] inline-flex items-center px-3.5 py-1.5 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 transition-colors whitespace-nowrap"
                           >
                             Clean
                           </Link>
                           <a
                             href={`/api/datasets/${d.id}/export?format=csv`}
-                            className="p-1.5 rounded-full text-neutral-600 hover:text-[#0A0A0A] border border-neutral-200 hover:border-[#0A0A0A] bg-white"
+                            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full text-neutral-600 hover:text-[#0A0A0A] border border-neutral-200 hover:border-[#0A0A0A] bg-white"
                             title="Export CSV"
+                            aria-label={`Export ${d.name} CSV`}
                           >
                             <Download className="w-3.5 h-3.5" />
                           </a>
                           <button
                             onClick={() => handleDelete(d.id, d.name)}
-                            className="p-1.5 rounded-full text-neutral-500 hover:text-[#0A0A0A] border border-neutral-200 hover:border-[#0A0A0A] bg-white"
+                            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full text-neutral-500 hover:text-[#0A0A0A] border border-neutral-200 hover:border-[#0A0A0A] bg-white"
                             title="Delete dataset"
+                            aria-label={`Delete ${d.name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

@@ -150,11 +150,11 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-10 py-10 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-10 space-y-6 sm:space-y-8 min-w-0">
       {/* Top Welcome & System Banner */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-200 pb-6">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-neutral-200 pb-6">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <span className="text-[11px] font-mono font-medium text-neutral-500 uppercase tracking-widest">
               LOCAL SCIENTIFIC WORKSPACE
             </span>
@@ -163,44 +163,45 @@ export default function DashboardPage() {
               OFFLINE VERIFIED
             </span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0A0A0A] tracking-tight">
+          <h1 className="text-2xl sm:text-4xl font-extrabold text-[#0A0A0A] tracking-tight">
             Research Dashboard
           </h1>
         </div>
 
         {seedError && (
-          <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-3 flex items-center justify-between text-xs font-mono font-semibold text-[#0A0A0A]">
-            <span>{seedError}</span>
-            <button onClick={() => setSeedError(null)} className="ml-2 text-neutral-500 hover:text-[#0A0A0A]">✕</button>
+          <div className="bg-neutral-100 border border-[#0A0A0A] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono font-semibold text-[#0A0A0A]">
+            <span className="min-w-0 break-words">{seedError}</span>
+            <button onClick={() => setSeedError(null)} className="ml-auto px-2.5 py-1 text-neutral-600 hover:text-[#0A0A0A] shrink-0">✕</button>
           </div>
         )}
 
         {/* Action buttons */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
           <button
             onClick={loadDashboard}
-            className="p-2.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] transition-colors"
+            className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center p-2.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] transition-colors shrink-0"
             title="Refresh metrics"
+            aria-label="Refresh metrics"
           >
             <RefreshCw className={`w-4 h-4 text-[#0A0A0A] ${loading ? 'animate-spin' : ''}`} />
           </button>
           <Link
             href="/figures"
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white text-[#0A0A0A] border border-neutral-300 hover:border-[#0A0A0A] font-semibold text-xs transition-all"
+            className="min-h-[42px] flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#0A0A0A] border border-neutral-300 hover:border-[#0A0A0A] font-semibold text-xs transition-all whitespace-nowrap"
           >
             <ImageIcon className="w-4 h-4 text-[#0A0A0A]" />
             <span>Figure Studio</span>
           </Link>
           <Link
             href="/automl"
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white text-[#0A0A0A] border border-neutral-300 hover:border-[#0A0A0A] font-semibold text-xs transition-all"
+            className="min-h-[42px] flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#0A0A0A] border border-neutral-300 hover:border-[#0A0A0A] font-semibold text-xs transition-all whitespace-nowrap"
           >
             <BrainCircuit className="w-4 h-4 text-[#0A0A0A]" />
             <span>AutoML Studio</span>
           </Link>
           <Link
             href="/projects/new"
-            className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 hover:-translate-y-0.5 transition-all shadow-xs"
+            className="min-h-[42px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-5 py-2 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 hover:-translate-y-0.5 transition-all shadow-xs whitespace-nowrap"
           >
             <Plus className="w-4 h-4 text-white" />
             <span>Create Project</span>
@@ -208,8 +209,8 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Primary KPI Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {/* Primary KPI Grid — stacks vertically on mobile */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
         {/* Total Projects */}
         <div className="bg-white border border-neutral-200 rounded-2xl p-5 shadow-[0_8px_24px_-14px_rgba(0,0,0,0.08)] flex flex-col justify-between hover:border-[#0A0A0A] transition-colors">
           <div className="flex items-center justify-between text-neutral-500 text-[11px] font-mono uppercase tracking-wider">
@@ -413,14 +414,14 @@ export default function DashboardPage() {
 
       {/* Recent Projects List */}
       <div className="bg-white border border-neutral-200 rounded-2xl p-6 shadow-[0_10px_30px_-16px_rgba(0,0,0,0.08)]">
-        <div className="flex items-center justify-between pb-4 mb-4 border-b border-neutral-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-neutral-200">
           <h3 className="font-bold text-base text-[#0A0A0A] tracking-tight flex items-center gap-2">
-            <FolderKanban className="w-4 h-4 text-[#0A0A0A]" />
+            <FolderKanban className="w-4 h-4 text-[#0A0A0A] shrink-0" />
             <span>Active Research Projects</span>
           </h3>
           <Link
             href="/projects"
-            className="text-xs font-semibold text-neutral-600 hover:text-[#0A0A0A] flex items-center gap-1 transition-colors"
+            className="text-xs font-semibold text-neutral-600 hover:text-[#0A0A0A] flex items-center gap-1 transition-colors shrink-0"
           >
             <span>VIEW ALL ({stats?.projects.length || 0})</span>
             <ChevronRight className="w-3.5 h-3.5" />
@@ -432,21 +433,21 @@ export default function DashboardPage() {
             {stats.projects.slice(0, 5).map((project) => (
               <div
                 key={project.id}
-                className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-neutral-50 rounded-xl px-3 transition-colors"
+                className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-neutral-50 rounded-xl px-2 sm:px-3 transition-colors"
               >
-                <div>
-                  <div className="flex items-center gap-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/projects/${project.id}`}
-                      className="font-bold text-sm text-[#0A0A0A] hover:underline"
+                      className="font-bold text-sm text-[#0A0A0A] hover:underline break-words"
                     >
                       {project.title}
                     </Link>
-                    <span className="px-2 py-0.5 rounded-full bg-neutral-100 text-[#0A0A0A] text-[10px] font-mono border border-neutral-200 uppercase">
+                    <span className="px-2 py-0.5 rounded-full bg-neutral-100 text-[#0A0A0A] text-[10px] font-mono border border-neutral-200 uppercase shrink-0">
                       {project.targetJournal}
                     </span>
                   </div>
-                  <div className="flex items-center gap-3 text-[11px] font-mono text-neutral-500 mt-1">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono text-neutral-500 mt-1">
                     <span>{project.fieldOfStudy}</span>
                     <span>•</span>
                     <span>{project._count?.datasets || 0} Datasets</span>
@@ -460,7 +461,7 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
                     href={`/projects/${project.id}`}
-                    className="px-4 py-1.5 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 transition-colors"
+                    className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 transition-colors whitespace-nowrap"
                   >
                     Open Workspace →
                   </Link>

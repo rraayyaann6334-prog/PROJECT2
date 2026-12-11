@@ -119,15 +119,15 @@ export default function ExplainabilityPanel({ model }: ExplainabilityPanelProps)
               SHAP SUMMARY DISTRIBUTION (LIGHT = LOW FEATURE VALUE • BLACK = HIGH FEATURE VALUE)
             </span>
           </div>
-          <div className="space-y-2 bg-[#FAFAFA] border border-neutral-200 rounded-xl p-4 font-mono text-[10px]">
+          <div className="space-y-2 bg-[#FAFAFA] border border-neutral-200 rounded-xl p-3 sm:p-4 font-mono text-[10px]">
             {topFeaturesForBeeswarm.map((fname) => {
               const pts = beeswarm.filter((b) => b.feature === fname);
               return (
-                <div key={fname} className="flex items-center gap-3">
-                  <span className="w-32 truncate font-semibold text-[#0A0A0A]" title={fname}>
+                <div key={fname} className="flex items-center gap-2 sm:gap-3 min-w-0">
+                  <span className="w-24 sm:w-32 shrink-0 truncate font-semibold text-[#0A0A0A]" title={fname}>
                     {fname}
                   </span>
-                  <div className="relative flex-1 h-5 bg-white border border-neutral-200 rounded">
+                  <div className="relative flex-1 min-w-0 h-5 bg-white border border-neutral-200 rounded">
                     <div className="absolute left-1/2 top-0 bottom-0 w-px bg-neutral-300" />
                     {pts.map((pt, idx) => {
                       const normPos = 50 + (Number(pt.shapValue) / maxAbsBeeswarm) * 44;
@@ -148,10 +148,10 @@ export default function ExplainabilityPanel({ model }: ExplainabilityPanelProps)
                 </div>
               );
             })}
-            <div className="flex justify-between text-[9px] text-neutral-500 pl-35">
-              <span>← Pushes Prediction Lower</span>
+            <div className="flex flex-wrap justify-between gap-2 text-[9px] text-neutral-500 pl-26 sm:pl-35">
+              <span>← Lower</span>
               <span>Baseline (0)</span>
-              <span>Pushes Prediction Higher →</span>
+              <span>Higher →</span>
             </div>
           </div>
         </div>
@@ -164,13 +164,13 @@ export default function ExplainabilityPanel({ model }: ExplainabilityPanelProps)
             <span className="text-[11px] font-bold uppercase text-[#0A0A0A]">
               INDIVIDUAL PREDICTION FEATURE CONTRIBUTION BREAKDOWN
             </span>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {localExps.map((exp, idx) => (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => setSelectedPredIdx(idx)}
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-mono border transition-colors ${
+                  className={`min-h-[34px] px-3 py-1 rounded-full text-[10px] font-mono border transition-colors ${
                     selectedPredIdx === idx
                       ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
                       : 'bg-white text-neutral-600 border-neutral-300 hover:border-[#0A0A0A]'
@@ -182,11 +182,11 @@ export default function ExplainabilityPanel({ model }: ExplainabilityPanelProps)
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#FAFAFA] border border-neutral-200 space-y-3">
+          <div className="p-3 sm:p-4 rounded-xl bg-[#FAFAFA] border border-neutral-200 space-y-3">
             <div className="text-xs font-mono text-[#0A0A0A] font-medium">
               {activeLocal.explanation}
             </div>
-            <div className="space-y-1.5 font-mono text-xs">
+            <div className="space-y-2 font-mono text-xs">
               {(activeLocal.topContributions || []).slice(0, 6).map((c: any) => {
                 const maxC = Math.max(
                   0.001,
@@ -195,17 +195,22 @@ export default function ExplainabilityPanel({ model }: ExplainabilityPanelProps)
                 const widthPct = Math.min(100, (Math.abs(c.shapContribution) / maxC) * 100);
                 const isPos = c.direction === 'positive';
                 return (
-                  <div key={c.feature} className="flex items-center gap-2.5 text-[11px]">
-                    <span className="w-36 truncate text-neutral-700" title={`${c.feature} = ${c.value}`}>
-                      {c.feature} ({c.value})
-                    </span>
-                    <div className="flex-1 bg-neutral-200 h-2 rounded-full overflow-hidden">
+                  <div key={c.feature} className="flex flex-col min-[420px]:flex-row min-[420px]:items-center gap-1 min-[420px]:gap-2.5 text-[11px]">
+                    <div className="flex items-center justify-between gap-2 min-[420px]:w-36 shrink-0">
+                      <span className="truncate text-neutral-700" title={`${c.feature} = ${c.value}`}>
+                        {c.feature} ({c.value})
+                      </span>
+                      <span className="min-[420px]:hidden font-bold text-[#0A0A0A] shrink-0">
+                        {isPos ? '+' : ''}{c.shapContribution}
+                      </span>
+                    </div>
+                    <div className="flex-1 bg-neutral-200 h-2 rounded-full overflow-hidden min-w-[60px]">
                       <div
                         className={`h-full rounded-full ${isPos ? 'bg-[#0A0A0A]' : 'bg-neutral-500'}`}
                         style={{ width: `${Math.max(4, widthPct)}%` }}
                       />
                     </div>
-                    <span className="w-20 text-right font-bold text-[#0A0A0A]">
+                    <span className="hidden min-[420px]:inline-block w-18 text-right font-bold text-[#0A0A0A] shrink-0">
                       {isPos ? '+' : ''}{c.shapContribution}
                     </span>
                   </div>

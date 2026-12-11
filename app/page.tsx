@@ -50,6 +50,7 @@ export default function LandingPage() {
   const navItems = [
     { href: '/dashboard', label: 'Dashboard' },
     { href: '/projects', label: 'Projects' },
+    { href: '/figures', label: 'Figure Studio' },
     { href: '/automl', label: 'AutoML Studio' },
     { href: '/ai', label: 'AI Assistant' },
     { href: '/storage', label: 'Storage' },
@@ -119,7 +120,7 @@ export default function LandingPage() {
     <div className="min-h-screen bg-[#FAFAFA] text-[#0A0A0A] flex flex-col font-sans selection:bg-[#0A0A0A] selection:text-white scroll-smooth">
       {/* Minimal Luxury Navigation */}
       <header className="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-neutral-200/80">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-10 h-16 flex items-center justify-between gap-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 lg:px-10 h-16 flex items-center justify-between gap-4 sm:gap-6">
           <Link href="/" className="flex items-center gap-3 group shrink-0">
             <div className="w-8 h-8 rounded-lg bg-[#0A0A0A] text-white font-bold text-xs tracking-wider flex items-center justify-center transition-transform duration-300 group-hover:scale-105">
               RM
@@ -134,19 +135,19 @@ export default function LandingPage() {
             </div>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-9">
+          <nav className="hidden lg:flex items-center gap-6 xl:gap-8">
             {navItems.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className="text-xs font-medium tracking-wide text-neutral-600 hover:text-[#0A0A0A] transition-colors relative py-1 after:content-[''] after:absolute after:left-0 after:bottom-0 after:w-0 after:h-[1px] after:bg-[#0A0A0A] hover:after:w-full after:transition-all after:duration-300"
+                className="text-xs font-medium tracking-wide text-neutral-600 hover:text-[#0A0A0A] transition-colors relative py-1 whitespace-nowrap after:content-[''] after:absolute after:left-0 after:bottom-0 after:w-0 after:h-[1px] after:bg-[#0A0A0A] hover:after:w-full after:transition-all after:duration-300"
               >
                 {item.label}
               </Link>
             ))}
           </nav>
 
-          <div className="hidden md:flex items-center gap-3 shrink-0">
+          <div className="hidden lg:flex items-center gap-3 shrink-0">
             <Link
               href="/dashboard"
               className="px-4 py-2 rounded-full text-xs font-medium text-neutral-700 hover:text-[#0A0A0A] hover:bg-neutral-100 transition-colors"
@@ -155,7 +156,7 @@ export default function LandingPage() {
             </Link>
             <Link
               href="/projects/new"
-              className="px-5 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 transition-all shadow-[0_6px_20px_-6px_rgba(0,0,0,0.3)] hover:-translate-y-0.5"
+              className="px-5 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 transition-all shadow-[0_6px_20px_-6px_rgba(0,0,0,0.3)] hover:-translate-y-0.5 whitespace-nowrap"
             >
               Create Project
             </Link>
@@ -164,31 +165,33 @@ export default function LandingPage() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="md:hidden p-2 rounded-lg border border-neutral-200 text-[#0A0A0A]"
+            className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-neutral-200 text-[#0A0A0A]"
             aria-label="Toggle navigation menu"
+            aria-expanded={mobileMenuOpen}
           >
-            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
 
-        {/* Mobile Nav Menu */}
+        {/* Mobile / Tablet Nav Menu */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-neutral-200 bg-white px-6 py-4 space-y-3">
+          <div className="lg:hidden border-t border-neutral-200 bg-white px-4 sm:px-6 py-4 space-y-2 shadow-lg">
             {navItems.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileMenuOpen(false)}
-                className="block text-sm font-medium text-neutral-700 hover:text-[#0A0A0A] py-1"
+                className="flex items-center justify-between text-sm font-medium text-neutral-700 hover:text-[#0A0A0A] hover:bg-neutral-50 px-3 py-2.5 rounded-xl min-h-[44px]"
               >
-                {item.label}
+                <span>{item.label}</span>
+                <ArrowRight className="w-3.5 h-3.5 text-neutral-400" />
               </Link>
             ))}
-            <div className="pt-2 flex flex-wrap gap-2">
+            <div className="pt-2 flex flex-col sm:flex-row gap-2">
               <Link
                 href="/projects/new"
                 onClick={() => setMobileMenuOpen(false)}
-                className="px-5 py-2.5 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold"
+                className="w-full sm:w-auto text-center px-5 py-3 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold min-h-[44px] inline-flex items-center justify-center"
               >
                 Create Project
               </Link>
@@ -201,26 +204,26 @@ export default function LandingPage() {
       <section className="relative overflow-hidden bg-gradient-to-b from-white via-[#FAFAFA] to-[#F5F5F5] border-b border-neutral-200">
         <MonochromeScientificBackdrop />
 
-        <div className="relative z-10 max-w-5xl mx-auto px-5 sm:px-8 lg:px-10 pt-16 pb-20 lg:pt-24 lg:pb-28">
-          <div className="flex flex-col items-center text-center space-y-7">
-            <div className="animate-rm-fade-up inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white border border-neutral-200 shadow-xs text-[11px] font-mono uppercase tracking-widest text-neutral-600">
+        <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-8 lg:px-10 pt-12 pb-14 lg:pt-24 lg:pb-28">
+          <div className="flex flex-col items-center text-center space-y-6 sm:space-y-7">
+            <div className="animate-rm-fade-up inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-neutral-200 shadow-xs text-[10px] sm:text-[11px] font-mono uppercase tracking-widest text-neutral-600">
               <span className="w-1.5 h-1.5 rounded-full bg-[#0A0A0A]" />
               <span>Computational Research Architecture</span>
             </div>
 
-            <h1 className="animate-rm-fade-up-1 text-5xl sm:text-6xl xl:text-[4.6rem] font-extrabold tracking-[-0.04em] leading-[0.98] text-[#0A0A0A] max-w-4xl">
+            <h1 className="animate-rm-fade-up-1 text-4xl sm:text-6xl xl:text-[4.6rem] font-extrabold tracking-[-0.04em] leading-[1.02] sm:leading-[0.98] text-[#0A0A0A] max-w-4xl">
               From Data to Publication.
             </h1>
 
-            <p className="animate-rm-fade-up-2 text-base sm:text-lg text-neutral-600 leading-relaxed max-w-2xl font-normal">
+            <p className="animate-rm-fade-up-2 text-sm sm:text-lg text-neutral-600 leading-relaxed max-w-2xl font-normal">
               A unified scientific platform for statistical analysis, machine learning, figure generation and publication-ready research reports.
             </p>
 
             {/* Black Rounded CTA Buttons */}
-            <div className="animate-rm-fade-up-3 flex flex-wrap items-center justify-center gap-3.5 pt-1">
+            <div className="animate-rm-fade-up-3 w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-1">
               <Link
                 href="/projects/new"
-                className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-[#0A0A0A] text-white text-sm font-semibold tracking-tight shadow-[0_14px_30px_-10px_rgba(0,0,0,0.4)] hover:bg-neutral-800 hover:-translate-y-0.5 transition-all duration-300"
+                className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 min-h-[46px] rounded-full bg-[#0A0A0A] text-white text-sm font-semibold tracking-tight shadow-[0_14px_30px_-10px_rgba(0,0,0,0.4)] hover:bg-neutral-800 hover:-translate-y-0.5 transition-all duration-300"
               >
                 <span>Create Project</span>
                 <ArrowRight className="w-4 h-4" />
@@ -228,7 +231,7 @@ export default function LandingPage() {
 
               <a
                 href="#features"
-                className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-[#262626] text-white text-sm font-semibold tracking-tight shadow-[0_10px_24px_-10px_rgba(0,0,0,0.3)] hover:bg-[#0A0A0A] hover:-translate-y-0.5 transition-all duration-300"
+                className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 min-h-[46px] rounded-full bg-[#262626] text-white text-sm font-semibold tracking-tight shadow-[0_10px_24px_-10px_rgba(0,0,0,0.3)] hover:bg-[#0A0A0A] hover:-translate-y-0.5 transition-all duration-300"
               >
                 <span>Explore Features</span>
                 <ArrowDown className="w-4 h-4 text-neutral-300" />
@@ -401,7 +404,7 @@ export default function LandingPage() {
             ].map((spec) => (
               <div
                 key={spec.label}
-                className="flex items-center justify-between py-1.5 border-b border-neutral-100 last:border-b-0"
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5 border-b border-neutral-100 last:border-b-0"
               >
                 <span className="text-neutral-500">{spec.label}</span>
                 <span className="font-semibold text-[#0A0A0A]">{spec.value}</span>
@@ -412,24 +415,27 @@ export default function LandingPage() {
       </section>
 
       {/* Editorial Footer */}
-      <footer className="border-t border-neutral-200 bg-white text-neutral-500 py-8 px-5 sm:px-8 lg:px-10 text-xs font-mono">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
+      <footer className="border-t border-neutral-200 bg-white text-neutral-500 py-8 px-4 sm:px-8 lg:px-10 text-xs font-mono">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
             <span className="font-bold text-[#0A0A0A]">RESEARCHMATE</span>
             <span>•</span>
             <span>Precision Scientific Analytics &amp; Reporting Platform</span>
           </div>
-          <div className="flex items-center gap-6">
-            <Link href="/dashboard" className="hover:text-[#0A0A0A] transition-colors">
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+            <Link href="/dashboard" className="hover:text-[#0A0A0A] transition-colors py-1">
               Dashboard
             </Link>
-            <Link href="/projects" className="hover:text-[#0A0A0A] transition-colors">
+            <Link href="/projects" className="hover:text-[#0A0A0A] transition-colors py-1">
               Projects
             </Link>
-            <Link href="/ai" className="hover:text-[#0A0A0A] transition-colors">
+            <Link href="/automl" className="hover:text-[#0A0A0A] transition-colors py-1">
+              AutoML
+            </Link>
+            <Link href="/ai" className="hover:text-[#0A0A0A] transition-colors py-1">
               AI Assistant
             </Link>
-            <Link href="/settings" className="hover:text-[#0A0A0A] transition-colors">
+            <Link href="/settings" className="hover:text-[#0A0A0A] transition-colors py-1">
               Settings
             </Link>
           </div>

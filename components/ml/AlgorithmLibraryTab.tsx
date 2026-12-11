@@ -109,22 +109,22 @@ export default function AlgorithmLibraryTab({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 font-mono text-xs">
-          <div className="md:col-span-5 relative">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-3 font-mono text-xs">
+          <div className="md:col-span-2 xl:col-span-5 relative min-w-0">
             <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search algorithm, library, or method..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#FAFAFA] border border-neutral-300 focus:outline-none focus:border-[#0A0A0A]"
+              className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#FAFAFA] border border-neutral-300 focus:outline-none focus:border-[#0A0A0A]"
             />
           </div>
-          <div className="md:col-span-3">
+          <div className="xl:col-span-3 min-w-0">
             <select
               value={taskFilter}
               onChange={(e) => setTaskFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-[#FAFAFA] border border-neutral-300 font-semibold focus:outline-none focus:border-[#0A0A0A]"
+              className="w-full px-3 py-2.5 rounded-xl bg-[#FAFAFA] border border-neutral-300 font-semibold focus:outline-none focus:border-[#0A0A0A]"
               aria-label="Filter by ML Task"
             >
               {Object.entries(PROBLEM_LABELS).map(([k, lbl]) => (
@@ -134,11 +134,11 @@ export default function AlgorithmLibraryTab({
               ))}
             </select>
           </div>
-          <div className="md:col-span-2">
+          <div className="xl:col-span-2 min-w-0">
             <select
               value={frameworkFilter}
               onChange={(e) => setFrameworkFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-[#FAFAFA] border border-neutral-300 font-semibold focus:outline-none focus:border-[#0A0A0A]"
+              className="w-full px-3 py-2.5 rounded-xl bg-[#FAFAFA] border border-neutral-300 font-semibold focus:outline-none focus:border-[#0A0A0A]"
               aria-label="Filter by Framework"
             >
               {frameworks.map((fw) => (
@@ -148,7 +148,7 @@ export default function AlgorithmLibraryTab({
               ))}
             </select>
           </div>
-          <label className="md:col-span-2 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[#FAFAFA] border border-neutral-300 cursor-pointer select-none">
+          <label className="md:col-span-2 xl:col-span-2 min-h-[40px] flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[#FAFAFA] border border-neutral-300 cursor-pointer select-none min-w-0">
             <input
               type="checkbox"
               checked={onlyAvailable}
@@ -162,16 +162,16 @@ export default function AlgorithmLibraryTab({
 
       {/* Selected Side-by-Side Comparison Matrix */}
       {comparedAlgorithms.length >= 2 && (
-        <div className="bg-white border-2 border-[#0A0A0A] rounded-2xl p-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
+        <div className="bg-white border-2 border-[#0A0A0A] rounded-2xl p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3">
             <div className="flex items-center gap-2 font-bold text-xs uppercase text-[#0A0A0A]">
-              <Columns className="w-4 h-4" />
+              <Columns className="w-4 h-4 shrink-0" />
               <span>Algorithm Side-by-Side Comparison ({comparedAlgorithms.length})</span>
             </div>
             <button
               type="button"
               onClick={() => setCompareIds([])}
-              className="px-3 py-1 rounded-full border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono"
+              className="min-h-[34px] px-3 py-1 rounded-full border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono shrink-0"
             >
               Clear Comparison
             </button>

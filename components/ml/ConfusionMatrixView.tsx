@@ -27,10 +27,10 @@ export default function ConfusionMatrixView({ matrix, labels }: ConfusionMatrixV
   const tp = isBinary ? matrix[1]?.[1] ?? 0 : 0;
 
   return (
-    <div className="inline-block bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-      <div className="text-xs font-bold uppercase tracking-wider text-[#0A0A0A] mb-3 flex items-center justify-between gap-4">
+    <div className="w-full max-w-full bg-white border border-neutral-200 rounded-xl p-3 sm:p-4 shadow-xs overflow-hidden">
+      <div className="text-xs font-bold uppercase tracking-wider text-[#0A0A0A] mb-3 flex flex-wrap items-center justify-between gap-2">
         <span>CONFUSION MATRIX (ACTUAL VS PREDICTED)</span>
-        <span className="text-[10px] font-mono text-neutral-500 font-medium">N = {total} (Holdout)</span>
+        <span className="text-[10px] font-mono text-neutral-500 font-medium shrink-0">N = {total} (Holdout)</span>
       </div>
 
       <div className="overflow-x-auto">
@@ -100,7 +100,7 @@ export default function ConfusionMatrixView({ matrix, labels }: ConfusionMatrixV
       </div>
 
       {isBinary && (
-        <div className="mt-3 pt-2.5 border-t border-neutral-200 grid grid-cols-4 gap-2 font-mono text-[9px] text-center">
+        <div className="mt-3 pt-2.5 border-t border-neutral-200 grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[9px] text-center">
           <div className="bg-[#0A0A0A] text-white p-1.5 rounded-lg">
             <span className="text-neutral-300 block font-semibold">TP</span>
             <span className="text-white font-bold">{tp}</span>
@@ -120,7 +120,7 @@ export default function ConfusionMatrixView({ matrix, labels }: ConfusionMatrixV
         </div>
       )}
 
-      <div className="mt-2.5 text-[10px] font-mono text-neutral-500 flex items-center justify-between">
+      <div className="mt-2.5 text-[10px] font-mono text-neutral-500 flex flex-wrap items-center justify-between gap-2">
         <span className="text-[#0A0A0A] font-semibold">■ Dark Cells: Correct classifications</span>
         <span className="text-neutral-500 font-medium">■ Light Cells: Misclassifications</span>
       </div>
