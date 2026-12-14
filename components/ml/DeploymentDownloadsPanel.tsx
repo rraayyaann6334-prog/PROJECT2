@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, FileText, Upload, Play, BookmarkCheck, FileSpreadsheet, AlertCircle } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { parseJsonResponse } from '@/lib/http-response';
@@ -29,11 +29,20 @@ export default function DeploymentDownloadsPanel({
   const [singleInputs, setSingleInputs] = useState<Record<string, string>>({});
   const [singleResult, setSingleResult] = useState<any>(null);
 
-  if (!model) return null;
+  const artifactId = model?.dbArtifactId || model?.id || '';
+  const inputCols: string[] = model?.inputColumns || [];
+  const isTimeSeries = model?.taskType === 'time_series';
+  const isNonDeployable = model?.deployable === false || (!isTimeSeries && inputCols.length === 0);
 
-  const artifactId = model.dbArtifactId || model.id;
-  const inputCols: string[] = model.inputColumns || [];
-  const isTimeSeries = model.taskType === 'time_series' || !inputCols.length;
+  useEffect(() => {
+    setPinnedMsg(null);
+    setBatchResult(null);
+    setBatchError(null);
+    setSingleInputs({});
+    setSingleResult(null);
+  }, [artifactId, jobId]);
+
+  if (!model) return null;
 
   const handlePinToWorkspace = async () => {
     if (!artifactId) return;
@@ -255,29 +264,35 @@ export default function DeploymentDownloadsPanel({
         <div className="pt-3 border-t border-neutral-100 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase text-[#0A0A0A]">
-              {isTimeSeries ? 'FORECAST HORIZON INFERENCE' : 'LIVE SINGLE-SAMPLE PIPELINE INFERENCE'}
+              {isTimeSeries
+                ? 'FORECAST HORIZON INFERENCE'
+                : isNonDeployable
+                ? 'MODEL DEPLOYMENT NOTICE'
+                : 'LIVE SINGLE-SAMPLE PIPELINE INFERENCE'}
             </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[11px] font-mono font-semibold cursor-pointer">
-                <Upload className="w-3.5 h-3.5 shrink-0" />
-                <span>Upload CSV/Excel for Batch Predict</span>
-                <input
-                  type="file"
-                  accept=".csv,.tsv,.xlsx,.xls"
-                  onChange={handleBatchFileUpload}
-                  className="hidden"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={handleSinglePredict}
-                disabled={batchLoading || !artifactId}
-                className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#0A0A0A] text-white text-[11px] font-mono font-semibold hover:bg-neutral-800 disabled:opacity-50"
-              >
-                <Play className="w-3 h-3" />
-                <span>{batchLoading ? 'Running...' : 'Run Inference'}</span>
-              </button>
-            </div>
+            {!isNonDeployable && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[11px] font-mono font-semibold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 shrink-0" />
+                  <span>Upload CSV/Excel for Batch Predict</span>
+                  <input
+                    type="file"
+                    accept=".csv,.tsv,.xlsx,.xls"
+                    onChange={handleBatchFileUpload}
+                    className="hidden"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={handleSinglePredict}
+                  disabled={batchLoading || !artifactId}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#0A0A0A] text-white text-[11px] font-mono font-semibold hover:bg-neutral-800 disabled:opacity-50"
+                >
+                  <Play className="w-3 h-3" />
+                  <span>{batchLoading ? 'Running...' : 'Run Inference'}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {isTimeSeries ? (
@@ -291,6 +306,12 @@ export default function DeploymentDownloadsPanel({
                 onChange={(e) => setHorizonSteps(Number(e.target.value) || 12)}
                 className="w-24 px-2.5 py-1 rounded bg-white border border-neutral-300 font-bold text-[#0A0A0A]"
               />
+            </div>
+          ) : isNonDeployable ? (
+            <div className="p-3 rounded-xl bg-[#FAFAFA] border border-neutral-200 text-xs font-mono text-neutral-600">
+              {model.taskType === 'association_rule_mining'
+                ? 'Association rule mining discovers symbolic co-occurrence rules rather than predicting continuous or class targets on new rows.'
+                : `Selected algorithm (${model.algorithmLabel || model.algorithm}) is transductive / non-parametric on static fit indices and does not support out-of-sample live predict(). Choose an inductive model (e.g. K-Means, GMM, Random Forest) for live deployment.`}
             </div>
           ) : (
             <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">

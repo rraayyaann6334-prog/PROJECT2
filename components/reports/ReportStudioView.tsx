@@ -93,6 +93,10 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
   const router = useRouter();
   const stageContainerRef = useRef<HTMLDivElement>(null);
   const autoDownloadFiredRef = useRef(false);
+  const fetchingRowsRef = useRef<Set<string>>(new Set());
+  const hydratedDatasetRef = useRef<string>('');
+  const suppressNarrativeAutoResetRef = useRef(false);
+  const latestExportPdfRef = useRef<(() => Promise<void>) | null>(null);
 
   const [activeStep, setActiveStep] = useState<StepId>(5);
   const [showQuickCustomizer, setShowQuickCustomizer] = useState(false);
@@ -100,6 +104,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
   const [projectError, setProjectError] = useState<string | null>(null);
   const [allProjects, setAllProjects] = useState<any[]>([]);
   const [savedReportConfigs, setSavedReportConfigs] = useState<any[]>([]);
+  const [activeConfigId, setActiveConfigId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [datasetRowsMap, setDatasetRowsMap] = useState<Record<string, any[]>>({});
 
@@ -171,13 +176,17 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
   const [exportError, setExportError] = useState<string | null>(null);
 
   const loadDatasetRowsIfNeeded = async (dsId: string) => {
-    if (!dsId || datasetRowsMap[dsId]) return;
+    if (!dsId || datasetRowsMap[dsId] || fetchingRowsRef.current.has(dsId)) return;
+    fetchingRowsRef.current.add(dsId);
     try {
       const r = await fetch(`/api/datasets/${dsId}/data?all=true`).then((res) => res.json());
       if (Array.isArray(r.rows)) {
         setDatasetRowsMap((prev) => ({ ...prev, [dsId]: r.rows }));
       }
-    } catch {}
+    } catch {
+    } finally {
+      fetchingRowsRef.current.delete(dsId);
+    }
   };
 
   const loadProjectAndRows = async (preferredDatasetId?: string) => {
@@ -220,13 +229,6 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         chosenDsId = (nonSeed || dsList[0]).id;
       }
       setActiveDatasetId(chosenDsId);
-
-      if (chosenDsId) {
-        const r = await fetch(`/api/datasets/${chosenDsId}/data?all=true`).then((res) => res.json()).catch(() => ({}));
-        if (Array.isArray(r.rows)) {
-          setDatasetRowsMap((prev) => ({ ...prev, [chosenDsId]: r.rows }));
-        }
-      }
     } catch (err: any) {
       setProjectError(err?.message || 'Failed to load project report workspace.');
     } finally {
@@ -292,14 +294,25 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     if (!project || !primaryDataset) return;
+    if (suppressNarrativeAutoResetRef.current) {
+      suppressNarrativeAutoResetRef.current = false;
+      hydratedDatasetRef.current = primaryDataset.id;
+      return;
+    }
 
     const fIds = datasetScopedFigures.map((f: any) => f.id);
-    setSelectedAnalysisIds(datasetScopedAnalyses.map((a: any) => a.id));
-    setSelectedModelIds(datasetScopedModels.map((m: any) => m.id));
-    setSelectedFigureIds(fIds);
-    setFigureOrder(fIds);
-
-    populateDynamicNarratives(primaryDataset, datasetScopedAnalyses, datasetScopedModels, datasetScopedFigures);
+    if (hydratedDatasetRef.current !== primaryDataset.id) {
+      hydratedDatasetRef.current = primaryDataset.id;
+      setSelectedAnalysisIds(datasetScopedAnalyses.map((a: any) => a.id));
+      setSelectedModelIds(datasetScopedModels.map((m: any) => m.id));
+      setSelectedFigureIds(fIds);
+      setFigureOrder(fIds);
+      populateDynamicNarratives(primaryDataset, datasetScopedAnalyses, datasetScopedModels, datasetScopedFigures);
+    } else {
+      // Only include newly added artifacts without overwriting customized narratives or deselections
+      setSelectedFigureIds((prev) => Array.from(new Set([...prev.filter((id) => fIds.includes(id)), ...fIds])));
+      setFigureOrder((prev) => Array.from(new Set([...prev.filter((id) => fIds.includes(id)), ...fIds])));
+    }
   }, [activeDatasetId, project?.figures?.length, project?.mlModels?.length, project?.analyses?.length]);
 
   const activeAnalyses = useMemo(
@@ -517,6 +530,175 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
     return true;
   };
 
+  const renderMlPlotPngs = (m: any, metrics: any): { rocPng?: string; cmPng?: string } => {
+    if (typeof document === 'undefined' || !contentOptions.includeMlPlots) return {};
+    const out: { rocPng?: string; cmPng?: string } = {};
+
+    try {
+      if (Array.isArray(metrics?.rocCurve) && metrics.rocCurve.length >= 2) {
+        const c = document.createElement('canvas');
+        c.width = 460;
+        c.height = 340;
+        const ctx = c.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, c.width, c.height);
+          const pad = { l: 52, r: 22, t: 34, b: 44 };
+          const w = c.width - pad.l - pad.r;
+          const h = c.height - pad.t - pad.b;
+
+          ctx.fillStyle = '#0A0A0A';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.fillText(`ROC Curve — ${String(m.name || m.algorithm).slice(0, 34)}`, pad.l, 20);
+
+          ctx.strokeStyle = '#111111';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(pad.l, pad.t);
+          ctx.lineTo(pad.l, pad.t + h);
+          ctx.lineTo(pad.l + w, pad.t + h);
+          ctx.stroke();
+
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = '#888888';
+          ctx.beginPath();
+          ctx.moveTo(pad.l, pad.t + h);
+          ctx.lineTo(pad.l + w, pad.t);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.strokeStyle = '#0A0A0A';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          metrics.rocCurve.forEach((pt: any, i: number) => {
+            const px = pad.l + Math.max(0, Math.min(1, Number(pt.fpr ?? pt.x ?? 0))) * w;
+            const py = pad.t + (1 - Math.max(0, Math.min(1, Number(pt.tpr ?? pt.y ?? 0)))) * h;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.stroke();
+
+          ctx.fillStyle = '#333333';
+          ctx.font = '11px monospace';
+          ctx.fillText('False Positive Rate', pad.l + w / 2 - 58, c.height - 12);
+          if (isNum(metrics.rocAuc)) {
+            ctx.fillStyle = '#0A0A0A';
+            ctx.font = 'bold 11px monospace';
+            ctx.fillText(`AUC = ${metrics.rocAuc.toFixed(3)}`, pad.l + w - 85, pad.t + h - 14);
+          }
+          out.rocPng = c.toDataURL('image/png');
+        }
+      } else if (Array.isArray(metrics?.testPredictions) && metrics.testPredictions.length >= 3) {
+        const pts = metrics.testPredictions
+          .map((p: any) => ({ a: Number(p.actual), p: Number(p.predicted) }))
+          .filter((x: any) => Number.isFinite(x.a) && Number.isFinite(x.p));
+        if (pts.length >= 3) {
+          const c = document.createElement('canvas');
+          c.width = 460;
+          c.height = 340;
+          const ctx = c.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, c.width, c.height);
+            const pad = { l: 54, r: 22, t: 34, b: 44 };
+            const w = c.width - pad.l - pad.r;
+            const h = c.height - pad.t - pad.b;
+            const vals = pts.flatMap((x: any) => [x.a, x.p]);
+            const mn = Math.min(...vals);
+            const mx = Math.max(...vals) || mn + 1;
+            const span = mx - mn || 1;
+            const sx = (v: number) => pad.l + ((v - mn) / span) * w;
+            const sy = (v: number) => pad.t + (1 - (v - mn) / span) * h;
+
+            ctx.fillStyle = '#0A0A0A';
+            ctx.font = 'bold 12px sans-serif';
+            ctx.fillText(`Actual vs Predicted — ${String(m.name || m.algorithm).slice(0, 32)}`, pad.l, 20);
+            ctx.strokeStyle = '#111111';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(pad.l, pad.t);
+            ctx.lineTo(pad.l, pad.t + h);
+            ctx.lineTo(pad.l + w, pad.t + h);
+            ctx.stroke();
+
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = '#555555';
+            ctx.beginPath();
+            ctx.moveTo(sx(mn), sy(mn));
+            ctx.lineTo(sx(mx), sy(mx));
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.fillStyle = 'rgba(10,10,10,0.75)';
+            pts.slice(0, 250).forEach((pt: any) => {
+              ctx.beginPath();
+              ctx.arc(sx(pt.a), sy(pt.p), 3.2, 0, Math.PI * 2);
+              ctx.fill();
+            });
+            out.rocPng = c.toDataURL('image/png');
+          }
+        }
+      }
+
+      if (metrics?.confusionMatrix?.matrix && Array.isArray(metrics.confusionMatrix.labels)) {
+        const mat: number[][] = metrics.confusionMatrix.matrix;
+        const labels: string[] = metrics.confusionMatrix.labels.slice(0, 8);
+        const k = labels.length;
+        if (k >= 2 && mat.length >= k) {
+          const c = document.createElement('canvas');
+          c.width = 460;
+          c.height = 340;
+          const ctx = c.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, c.width, c.height);
+            const pad = { l: 82, r: 20, t: 38, b: 44 };
+            const w = c.width - pad.l - pad.r;
+            const h = c.height - pad.t - pad.b;
+            const cw = w / k;
+            const ch = h / k;
+            const maxVal = Math.max(1, ...mat.flatMap((r) => r));
+
+            ctx.fillStyle = '#0A0A0A';
+            ctx.font = 'bold 12px sans-serif';
+            ctx.fillText(`Confusion Matrix — ${String(m.name || m.algorithm).slice(0, 32)}`, pad.l, 22);
+
+            for (let r = 0; r < k; r++) {
+              for (let col = 0; col < k; col++) {
+                const v = mat[r]?.[col] ?? 0;
+                const norm = v / maxVal;
+                const shade = Math.round(245 - norm * 215);
+                ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+                ctx.fillRect(pad.l + col * cw, pad.t + r * ch, cw, ch);
+                ctx.strokeStyle = '#111111';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(pad.l + col * cw, pad.t + r * ch, cw, ch);
+
+                ctx.fillStyle = norm > 0.55 ? '#FFFFFF' : '#0A0A0A';
+                ctx.font = 'bold 12px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(String(v), pad.l + col * cw + cw / 2, pad.t + r * ch + ch / 2 + 4);
+              }
+              ctx.fillStyle = '#111111';
+              ctx.font = '10px monospace';
+              ctx.textAlign = 'right';
+              ctx.fillText(String(labels[r]).slice(0, 10), pad.l - 6, pad.t + r * ch + ch / 2 + 3);
+            }
+            for (let col = 0; col < k; col++) {
+              ctx.fillStyle = '#111111';
+              ctx.font = '10px monospace';
+              ctx.textAlign = 'center';
+              ctx.fillText(String(labels[col]).slice(0, 10), pad.l + col * cw + cw / 2, pad.t + h + 16);
+            }
+            ctx.textAlign = 'left';
+            out.cmPng = c.toDataURL('image/png');
+          }
+        }
+      }
+    } catch {}
+    return out;
+  };
+
   const buildMlDiagnosticImages = () =>
     activeModels.map((m: any, idx: number) => {
       let metrics: any = {};
@@ -525,10 +707,13 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         metrics = typeof m.metrics === 'string' ? JSON.parse(m.metrics) : m.metrics || {};
         featureImportance = typeof m.featureImportance === 'string' ? JSON.parse(m.featureImportance) : m.featureImportance || [];
       } catch {}
+      const imgs = renderMlPlotPngs(m, metrics);
       return {
         modelIndex: idx + 1,
         modelName: m.name,
         targetColumn: m.targetColumn || m.taskType || 'Target',
+        rocPng: imgs.rocPng,
+        cmPng: imgs.cmPng,
         rocAuc: isNum(metrics.rocAuc) ? metrics.rocAuc : undefined,
         testTotal: metrics.confusionMatrix?.total,
         metrics,
@@ -603,19 +788,22 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
     }
   };
 
-  // Trigger ?autoDownload=true cleanly once when linked directly from Project Overview
+  latestExportPdfRef.current = handleExportPDF;
+
+  // Trigger ?autoDownload=true cleanly once rows + DOM figures are hydrated
   useEffect(() => {
     if (loading || !project || !primaryDataset || autoDownloadFiredRef.current) return;
+    if (datasetRowsMap[primaryDataset.id] === undefined) return;
     if (typeof window !== 'undefined') {
       const autoDl = new URLSearchParams(window.location.search).get('autoDownload');
       if (autoDl === 'true') {
         autoDownloadFiredRef.current = true;
         setTimeout(() => {
-          handleExportPDF();
-        }, 450);
+          latestExportPdfRef.current?.();
+        }, 350);
       }
     }
-  }, [loading, project, primaryDataset]);
+  }, [loading, project, primaryDataset, datasetRowsMap]);
 
   const handleExportDOCX = async () => {
     if (!(await prepareAuthorsForExport())) return;
@@ -680,7 +868,21 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
           if (isNum(r.pValue)) statsGrid.push({ label: 'p-value', value: r.pValue < 0.001 ? '< 0.001' : r.pValue.toFixed(4) });
           if (isNum(r.tStatistic)) statsGrid.push({ label: 't-statistic', value: r.tStatistic.toFixed(3) });
           if (isNum(r.fStatistic)) statsGrid.push({ label: 'F-statistic', value: r.fStatistic.toFixed(3) });
+          if (isNum(r.uStatistic)) statsGrid.push({ label: 'Mann-Whitney U', value: r.uStatistic.toFixed(2) });
+          if (isNum(r.wStatistic)) statsGrid.push({ label: 'Wilcoxon W', value: r.wStatistic.toFixed(2) });
+          if (isNum(r.hStatistic)) statsGrid.push({ label: 'Kruskal-Wallis H', value: r.hStatistic.toFixed(3) });
+          if (isNum(r.chiSquare)) statsGrid.push({ label: 'Chi-Square (χ²)', value: r.chiSquare.toFixed(3) });
+          if (isNum(r.oddsRatio)) statsGrid.push({ label: 'Odds Ratio', value: r.oddsRatio.toFixed(3) });
           if (isNum(r.cohensD)) statsGrid.push({ label: "Cohen's d", value: r.cohensD.toFixed(3) });
+          if (isNum(r.etaSquared)) statsGrid.push({ label: 'Eta-Squared (η²)', value: r.etaSquared.toFixed(3) });
+          if (isNum(r.cramersV)) statsGrid.push({ label: "Cramér's V", value: r.cramersV.toFixed(3) });
+          if (isNum(r.rho)) statsGrid.push({ label: "Spearman's ρ", value: r.rho.toFixed(3) });
+          if (isNum(r.coefficient)) statsGrid.push({ label: "Pearson's r", value: r.coefficient.toFixed(3) });
+          if (isNum(r.rSquared)) statsGrid.push({ label: 'R²', value: r.rSquared.toFixed(3) });
+          if (isNum(r.adjustedRSquared)) statsGrid.push({ label: 'Adjusted R²', value: r.adjustedRSquared.toFixed(3) });
+          if (r.degreesOfFreedom !== undefined && r.degreesOfFreedom !== null) {
+            statsGrid.push({ label: 'Degrees of Freedom', value: String(r.degreesOfFreedom) });
+          }
           return {
             title: a.title,
             type: a.analysisType,
@@ -697,12 +899,15 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
             metrics = typeof m.metrics === 'string' ? JSON.parse(m.metrics) : m.metrics || {};
             fi = typeof m.featureImportance === 'string' ? JSON.parse(m.featureImportance) : m.featureImportance || [];
           } catch {}
+          const imgs = renderMlPlotPngs(m, metrics);
           return {
             name: m.name,
             algorithm: m.algorithm,
             taskType: m.taskType,
             target: m.targetColumn || m.taskType || 'target',
             metrics,
+            rocPng: imgs.rocPng,
+            cmPng: imgs.cmPng,
             topFeatures: Array.isArray(fi)
               ? fi.slice(0, 8).map((f: any) => ({
                   feature: f.feature,
@@ -865,8 +1070,15 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
       referencesList,
     };
 
-    const res = await fetch('/api/reports', {
-      method: 'POST',
+    const shouldUpdateExisting = Boolean(
+      activeConfigId &&
+        savedReportConfigs.some((r) => r.id === activeConfigId && r.title === configTitle)
+    );
+    const url = shouldUpdateExisting ? `/api/reports/${activeConfigId}` : '/api/reports';
+    const method = shouldUpdateExisting ? 'PUT' : 'POST';
+
+    const res = await fetch(url, {
+      method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         projectId,
@@ -881,8 +1093,15 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
       setExportError(saved?.error || 'Failed to save report configuration');
       return;
     }
-    setSavedReportConfigs((prev) => [saved, ...prev]);
-    setExportNotice(`Saved custom report configuration "${saved.title}".`);
+    setActiveConfigId(saved.id);
+    setSavedReportConfigs((prev) =>
+      shouldUpdateExisting ? prev.map((r) => (r.id === saved.id ? saved : r)) : [saved, ...prev]
+    );
+    setExportNotice(
+      shouldUpdateExisting
+        ? `Updated custom report configuration "${saved.title}".`
+        : `Saved custom report configuration "${saved.title}".`
+    );
   };
 
   const handleLoadCustomConfiguration = (cfgRecord: any) => {
@@ -890,6 +1109,8 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
       const parsed = typeof cfgRecord.sections === 'string' ? JSON.parse(cfgRecord.sections) : cfgRecord.sections;
       const cfg = Array.isArray(parsed) ? parsed[0] : parsed;
       if (!cfg) return;
+      setActiveConfigId(cfgRecord.id || null);
+      suppressNarrativeAutoResetRef.current = true;
       if (cfgRecord.title) setTitle(cfgRecord.title);
       if (cfgRecord.abstract !== undefined) setAbstractText(cfgRecord.abstract);
       if (cfg.activeDatasetId && (project?.datasets || []).some((d: any) => d.id === cfg.activeDatasetId)) {

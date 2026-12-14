@@ -1,12 +1,43 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import prisma from '@/lib/db';
 import { getOpenAIConfig } from '@/lib/scientific-inference';
 
+function sanitizeEnvValue(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/[\r\n\0]/g, '')
+    .trim();
+}
+
+function hashPin(pinCode: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(pinCode, salt, 32).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+function checkPinMatch(pinCode: string, storedHash: string | null | undefined): boolean {
+  if (!storedHash || !pinCode) return false;
+  if (storedHash.startsWith('scrypt:')) {
+    const parts = storedHash.split(':');
+    if (parts.length !== 3) return false;
+    const [, salt, expectedHex] = parts;
+    const actual = crypto.scryptSync(pinCode, salt, 32);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (actual.length !== expected.length) return false;
+    return crypto.timingSafeEqual(actual, expected);
+  }
+  const legacyB64 = Buffer.from(pinCode).toString('base64');
+  const a = Buffer.from(legacyB64);
+  const b = Buffer.from(storedHash);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function upsertEnvVar(envContent: string, key: string, value: string): string {
+  const cleaned = sanitizeEnvValue(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   const re = new RegExp(`^${key}=.*$`, 'gm');
-  const line = `${key}="${value}"`;
+  const line = `${key}="${cleaned}"`;
   if (re.test(envContent)) {
     return envContent.replace(re, line);
   }
@@ -77,31 +108,33 @@ export async function PUT(req: NextRequest) {
         let envContent = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf-8') : '';
 
         if (aiProvider !== undefined) {
-          const val = String(aiProvider).trim().toLowerCase();
-          process.env.AI_PROVIDER = val;
-          envContent = upsertEnvVar(envContent, 'AI_PROVIDER', val);
+          const val = sanitizeEnvValue(aiProvider).toLowerCase();
+          if (val === 'groq' || val === 'openai' || val === '') {
+            process.env.AI_PROVIDER = val;
+            envContent = upsertEnvVar(envContent, 'AI_PROVIDER', val);
+          }
         }
 
         if (groqApiKey !== undefined) {
-          const val = String(groqApiKey).trim();
+          const val = sanitizeEnvValue(groqApiKey);
           process.env.GROQ_API_KEY = val;
           envContent = upsertEnvVar(envContent, 'GROQ_API_KEY', val);
         }
 
         if (groqModel !== undefined) {
-          const val = String(groqModel).trim();
+          const val = sanitizeEnvValue(groqModel);
           process.env.GROQ_MODEL = val;
           envContent = upsertEnvVar(envContent, 'GROQ_MODEL', val);
         }
 
         if (openaiApiKey !== undefined) {
-          const val = String(openaiApiKey).trim();
+          const val = sanitizeEnvValue(openaiApiKey);
           process.env.OPENAI_API_KEY = val;
           envContent = upsertEnvVar(envContent, 'OPENAI_API_KEY', val);
         }
 
         if (openaiModel !== undefined) {
-          const val = String(openaiModel).trim();
+          const val = sanitizeEnvValue(openaiModel);
           process.env.OPENAI_MODEL = val;
           envContent = upsertEnvVar(envContent, 'OPENAI_MODEL', val);
         }
@@ -112,9 +145,22 @@ export async function PUT(req: NextRequest) {
       }
     }
 
-    let pinHash = undefined;
-    if (pinCode) {
-      pinHash = Buffer.from(pinCode).toString('base64');
+    const existingSettings = await prisma.systemSettings.findUnique({
+      where: { id: 'system_settings' },
+    });
+
+    let pinHash: string | null | undefined = undefined;
+    const cleanPin = typeof pinCode === 'string' ? pinCode.trim() : '';
+    if (cleanPin) {
+      if (cleanPin.length < 4) {
+        return NextResponse.json({ error: 'Access PIN must be at least 4 characters.' }, { status: 400 });
+      }
+      pinHash = hashPin(cleanPin);
+    } else if (localPinProtected === true && !existingSettings?.pinHash) {
+      return NextResponse.json(
+        { error: 'Please set a 4+ character PIN when enabling local PIN protection.' },
+        { status: 400 }
+      );
     } else if (localPinProtected === false) {
       pinHash = null;
     }
@@ -153,5 +199,25 @@ export async function PUT(req: NextRequest) {
     });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+export async function verifyPin(req: NextRequest) {
+  try {
+    const body = await req.json().catch(() => ({}));
+    const pinCode = typeof body?.pinCode === 'string' ? body.pinCode.trim() : '';
+    const settings = await prisma.systemSettings.findUnique({
+      where: { id: 'system_settings' },
+    });
+    if (!settings?.localPinProtected || !settings?.pinHash) {
+      return NextResponse.json({ valid: true, protected: false });
+    }
+    const valid = checkPinMatch(pinCode, settings.pinHash);
+    if (!valid) {
+      return NextResponse.json({ valid: false, error: 'Incorrect PIN.' }, { status: 401 });
+    }
+    return NextResponse.json({ valid: true, protected: true });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message || 'PIN verification failed' }, { status: 500 });
   }
 }

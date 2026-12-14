@@ -473,8 +473,11 @@ def select_best_model_recommendation(
         # Prefer validationScore (or CV mean) adjusted gently for extreme train-test gap when supervised
         val_score = res.get("validationScore")
         rank_base = float(val_score) if val_score is not None else score
-        if task_type in {"regression", "time_series"} and primary_metric in {"rmse", "mae", "mse", "mape"} and res.get("validationScore") is not None:
-            # Cross-val scoring in sklearn stores negative for error metrics; compare positive magnitudes cleanly
+        if (
+            (task_type in {"regression", "time_series"} and primary_metric in {"rmse", "mae", "mse", "mape"})
+            or (task_type == "classification" and primary_metric == "log_loss")
+        ) and res.get("validationScore") is not None:
+            # Cross-val scoring in sklearn stores negative for error metrics / log_loss; compare positive magnitudes cleanly
             rank_base = abs(float(res["validationScore"]))
         res["_rankScore"] = rank_base
         scored_rows.append((rank_base, res))

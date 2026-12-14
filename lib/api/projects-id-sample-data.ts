@@ -179,6 +179,113 @@ export async function POST(
       } catch (err) {
         console.error('Breast cancer ML seed error:', err);
       }
+    } else if (sampleId === 'gene_expression') {
+      const stageGroups: Record<string, number[]> = {};
+      for (const d of data) {
+        const g = String(d.stage || 'Unknown');
+        if (!stageGroups[g]) stageGroups[g] = [];
+        if (typeof d.ki67_pct === 'number') stageGroups[g].push(d.ki67_pct);
+      }
+      if (Object.keys(stageGroups).length >= 2) {
+        const anova = runOneWayANOVA(stageGroups);
+        await prisma.statisticalAnalysis.create({
+          data: {
+            projectId,
+            datasetId: dataset.id,
+            title: 'Proliferation Index Divergence: Ki-67 across Tumor Stages',
+            analysisType: 'anova',
+            selectedColumns: JSON.stringify(['ki67_pct']),
+            groupColumn: 'stage',
+            parameters: JSON.stringify({ alpha: 0.05 }),
+            results: JSON.stringify(anova),
+            interpretation: 'Ki-67 proliferation index diverges significantly across histologic tumor stages.',
+          },
+        });
+      }
+
+      await prisma.scientificFigure.create({
+        data: {
+          projectId,
+          datasetId: dataset.id,
+          title: 'Oncogene Proliferation Index (Ki-67%) across Tumor Stage',
+          chartType: 'box_jitter',
+          journalPreset: 'nature',
+          colorPalette: 'grayscale',
+          columnMappings: JSON.stringify({ x: 'stage', y: 'ki67_pct' }),
+          figureConfig: JSON.stringify({
+            title: 'Ki-67 Proliferation across Stages',
+            xLabel: 'Tumor Stage',
+            yLabel: 'Ki-67 Proliferation (%)',
+            showPoints: true,
+          }),
+        },
+      });
+
+      try {
+        const mlResult = trainModel(
+          data,
+          'classification',
+          'logistic_regression',
+          ['tp53_norm', 'egfr_norm', 'myc_norm', 'ki67_pct', 'tumor_size_cm'],
+          'metastasis'
+        );
+        await prisma.mlModel.create({
+          data: {
+            projectId,
+            datasetId: dataset.id,
+            name: 'Metastasis Status Classifier (Logistic Regression)',
+            taskType: 'classification',
+            algorithm: 'logistic_regression',
+            features: JSON.stringify(['tp53_norm', 'egfr_norm', 'myc_norm', 'ki67_pct', 'tumor_size_cm']),
+            targetColumn: 'metastasis',
+            metrics: JSON.stringify(mlResult.metrics),
+            featureImportance: JSON.stringify(mlResult.featureImportance),
+            modelArtifact: JSON.stringify(mlResult.artifact),
+          },
+        });
+      } catch (err) {
+        console.error('Gene expression ML seed error:', err);
+      }
+    } else if (sampleId === 'perovskite_solar') {
+      const compGroups: Record<string, number[]> = {};
+      for (const d of data) {
+        const g = String(d.composition || 'Unknown');
+        if (!compGroups[g]) compGroups[g] = [];
+        if (typeof d.efficiency_pct === 'number') compGroups[g].push(d.efficiency_pct);
+      }
+      if (Object.keys(compGroups).length >= 2) {
+        const anova = runOneWayANOVA(compGroups);
+        await prisma.statisticalAnalysis.create({
+          data: {
+            projectId,
+            datasetId: dataset.id,
+            title: 'Photovoltaic Efficiency across Halide Compositions',
+            analysisType: 'anova',
+            selectedColumns: JSON.stringify(['efficiency_pct']),
+            groupColumn: 'composition',
+            parameters: JSON.stringify({ alpha: 0.05 }),
+            results: JSON.stringify(anova),
+            interpretation: 'Power conversion efficiency varies by perovskite halide composition.',
+          },
+        });
+      }
+
+      await prisma.scientificFigure.create({
+        data: {
+          projectId,
+          datasetId: dataset.id,
+          title: 'Bandgap (eV) vs Power Conversion Efficiency (%)',
+          chartType: 'scatter_regression',
+          journalPreset: 'science',
+          colorPalette: 'grayscale',
+          columnMappings: JSON.stringify({ x: 'bandgap_ev', y: 'efficiency_pct' }),
+          figureConfig: JSON.stringify({
+            title: 'Bandgap vs Photovoltaic Efficiency',
+            xLabel: 'Bandgap (eV)',
+            yLabel: 'Efficiency (%)',
+          }),
+        },
+      });
     } else if (sampleId === 'climate_timeseries') {
       await prisma.scientificFigure.create({
         data: {

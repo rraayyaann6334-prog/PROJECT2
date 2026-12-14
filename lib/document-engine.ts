@@ -520,11 +520,8 @@ export async function searchDocumentsHybrid(params: {
 
   const docs = await prisma.document.findMany({
     where: {
-      ...(documentIds && documentIds.length > 0
-        ? { id: { in: documentIds } }
-        : projectId
-        ? { projectId }
-        : {}),
+      ...(projectId ? { projectId } : {}),
+      ...(documentIds && documentIds.length > 0 ? { id: { in: documentIds } } : {}),
     },
     select: {
       id: true,

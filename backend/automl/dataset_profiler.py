@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any
 
 import numpy as np
@@ -11,6 +12,9 @@ import pandas as pd
 from scipy import stats
 
 from .capabilities import sanitize_for_json
+
+_THOUSANDS_COMMA_RE = re.compile(r"^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$")
+_MISSING_TOKENS_RE = re.compile(r"^(?:\s*|na|n/a|nan|null|none|undefined|\?)$", re.IGNORECASE)
 
 TARGET_NAME_HINTS = {
     "target",
@@ -66,10 +70,22 @@ def load_dataset(file_path: str, file_type: str | None = None) -> pd.DataFrame:
     else:
         df = pd.read_csv(file_path)
 
-    # Normalize completely empty string cells to NaN
-    df = df.replace(r"^\s*$", np.nan, regex=True)
+    # Normalize common missing string tokens and empty cells to NaN
+    df = df.replace(_MISSING_TOKENS_RE, np.nan, regex=True)
     # Strip leading/trailing whitespace from column names while keeping uniqueness
     df.columns = [str(c).strip() for c in df.columns]
+    # Coerce object columns containing comma-formatted numbers into clean floats where appropriate
+    for col in df.columns:
+        if df[col].dtype == object:
+            cleaned_vals = df[col].apply(
+                lambda v: v.strip().replace(",", "")
+                if isinstance(v, str) and _THOUSANDS_COMMA_RE.match(v.strip())
+                else v
+            )
+            coerced = pd.to_numeric(cleaned_vals, errors="coerce")
+            nn = max(1, int(cleaned_vals.notna().sum()))
+            if coerced.notna().sum() / nn >= 0.85 and coerced.notna().sum() > 0:
+                df[col] = coerced
     return df
 
 

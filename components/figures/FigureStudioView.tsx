@@ -38,7 +38,7 @@ import {
   normalizeChartType,
   RENDERER_VERSION,
 } from '@/lib/figure-engine';
-import { serializeSvgElement } from '@/lib/svg-export-utils';
+import { composePlateSvgElement, serializeSvgElement } from '@/lib/svg-export-utils';
 import { trainModel } from '@/lib/ml-engine';
 
 interface FigureStudioViewProps {
@@ -48,6 +48,7 @@ interface FigureStudioViewProps {
 export default function FigureStudioView({ initialProjectId }: FigureStudioViewProps) {
   const isStandalone = !initialProjectId;
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const plateContainerRef = useRef<HTMLDivElement | null>(null);
 
   const [projects, setProjects] = useState<any[]>([]);
   const [projectId, setProjectId] = useState<string>(initialProjectId || '');
@@ -171,7 +172,9 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
 
     if (targetDsId) {
       setSelectedDatasetId(targetDsId);
-      const dsModels = mlModels.filter((m: any) => m.datasetId === targetDsId && m.taskType === 'classification');
+      const dsModels = mlModels.filter(
+        (m: any) => m.datasetId === targetDsId && (m.taskType === 'classification' || m.taskType === 'regression')
+      );
       setSelectedMlModelId(dsModels[0]?.id || '');
       await loadAndProfileDataset(targetDsId, dsList);
     } else {
@@ -268,16 +271,30 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
     setSelectedDatasetId(dsId);
     setEditingFigureId(null);
     setAutoSummary(null);
+    setUnitX('');
+    setUnitY('');
+    setShowBracket(false);
+    setPText('');
+    setHueCol('');
     setLoading(true);
-    const dsModels = projectMlModels.filter((m) => m.datasetId === dsId && m.taskType === 'classification');
+    const dsModels = projectMlModels.filter(
+      (m) => m.datasetId === dsId && (m.taskType === 'classification' || m.taskType === 'regression')
+    );
     setSelectedMlModelId(dsModels[0]?.id || '');
     await loadAndProfileDataset(dsId, datasets);
     setLoading(false);
   };
 
+  const isMlRegressionChart = chartType === 'actual_vs_predicted';
+
   const datasetMlModels = useMemo(
-    () => projectMlModels.filter((m) => m.datasetId === selectedDatasetId),
-    [projectMlModels, selectedDatasetId]
+    () =>
+      projectMlModels.filter(
+        (m) =>
+          m.datasetId === selectedDatasetId &&
+          (isMlRegressionChart ? m.taskType === 'regression' : m.taskType === 'classification')
+      ),
+    [projectMlModels, selectedDatasetId, isMlRegressionChart]
   );
 
   const selectedMlModel = useMemo(
@@ -290,6 +307,11 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
     setActiveRecId(null);
     setEditingFigureId(null);
     setYColumns([]);
+    setUnitX('');
+    setUnitY('');
+    setShowBracket(false);
+    setPText('');
+    setHueCol('');
     const numCols = columns.filter((c) => c.type === 'numerical' && !/^(id|sample_id|patient_id)$/i.test(c.name));
     const catCols = columns.filter((c) => c.type === 'categorical' || c.type === 'binary');
 
@@ -354,18 +376,36 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
       setYLabel('Overall Survival Probability S(t)');
       setFigTitle('Kaplan–Meier Survival Analysis');
     } else if (newType === 'roc_curve' || newType === 'confusion_matrix') {
-      const dsTarget = selectedMlModel?.targetColumn || catCols[0]?.name || '';
+      const clsModel = projectMlModels.find((m) => m.datasetId === selectedDatasetId && m.taskType === 'classification');
+      if (clsModel) setSelectedMlModelId(clsModel.id);
+      const dsTarget = clsModel?.targetColumn || catCols[0]?.name || '';
       setXCol(dsTarget);
       setYCol(dsTarget);
       setXLabel(newType === 'roc_curve' ? 'False Positive Rate (1 - Specificity)' : `Predicted Class (${dsTarget})`);
       setYLabel(newType === 'roc_curve' ? 'True Positive Rate (Sensitivity)' : `Actual Class (${dsTarget})`);
       setFigTitle(
-        selectedMlModel
-          ? `${newType === 'roc_curve' ? 'ROC Curve' : 'Holdout Confusion Matrix'}: ${selectedMlModel.name}`
+        clsModel
+          ? `${newType === 'roc_curve' ? 'ROC Curve' : 'Holdout Confusion Matrix'}: ${clsModel.name}`
           : `${newType === 'roc_curve' ? 'ROC Curve' : 'Confusion Matrix'}`
       );
+    } else if (newType === 'actual_vs_predicted') {
+      const regModel = projectMlModels.find((m) => m.datasetId === selectedDatasetId && m.taskType === 'regression');
+      if (regModel) setSelectedMlModelId(regModel.id);
+      const regTarget = regModel?.targetColumn || numCols[numCols.length - 1]?.name || '';
+      setXCol(regTarget);
+      setYCol(regTarget);
+      setXLabel(`Actual ${regTarget.replace(/_/g, ' ')}`);
+      setYLabel(`Predicted ${regTarget.replace(/_/g, ' ')}`);
+      setFigTitle(regModel ? `Actual vs Predicted: ${regModel.name}` : `Actual vs Predicted (${regTarget})`);
+    } else if (newType === 'pie_chart') {
+      const catTarget = catCols[0]?.name || '';
+      setXCol(catTarget);
+      setYCol('');
+      setXLabel(catTarget.replace(/_/g, ' '));
+      setYLabel('Proportion (%)');
+      setFigTitle(catTarget ? `Category Distribution: ${catTarget}` : 'Category Proportion Pie Chart');
     } else if (newType === 'pca_plot' || newType === 'heatmap_corr' || newType === 'heatmap') {
-      if (catCols[0] && !hueCol) setHueCol(catCols[0].name);
+      if (catCols[0]) setHueCol(catCols[0].name);
       setXCol(numCols[0]?.name || '');
       setYCol(numCols[1]?.name || '');
       setFigTitle(
@@ -378,7 +418,8 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
     }
   };
 
-  const isMlDiagnosticChart = chartType === 'roc_curve' || chartType === 'confusion_matrix';
+  const isMlDiagnosticChart =
+    chartType === 'roc_curve' || chartType === 'confusion_matrix' || chartType === 'actual_vs_predicted';
 
   function targetColCandidate(catCols: ColumnMetadata[], x: string, y: string) {
     if (catCols.some((c) => c.name === y)) return y;
@@ -391,6 +432,33 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
     const numCols = columns
       .filter((c) => c.type === 'numerical' && !/^(id|sample_id|patient_id)$/i.test(c.name))
       .map((c) => c.name);
+    if (isMlRegressionChart) {
+      if (numCols.length < 2) return null;
+      const targetCol = numCols.includes(yCol) ? yCol : numCols[numCols.length - 1];
+      const feats = numCols.filter((f) => f !== targetCol).slice(0, 12);
+      try {
+        const trained = trainModel(datasetRows, 'regression', 'linear_regression', feats, targetCol, {
+          seed: 42,
+          testRatio: 0.25,
+        });
+        return {
+          snapshot: buildMlEvaluationSnapshot({
+            id: 'live-holdout-eval',
+            name: 'Live Holdout Linear Regression',
+            algorithm: 'linear_regression',
+            taskType: 'regression',
+            targetColumn: targetCol,
+            metrics: trained.metrics,
+          }),
+          taskType: 'regression' as const,
+          algo: 'linear_regression',
+          features: feats,
+          targetColumn: targetCol,
+        };
+      } catch {
+        return null;
+      }
+    }
     const catCols = columns.filter((c) => c.type === 'categorical' || c.type === 'binary');
     const targetCol = targetColCandidate(catCols, xCol, yCol) || catCols[0]?.name;
 
@@ -414,6 +482,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
           targetColumn: targetCol,
           metrics: trained.metrics,
         }),
+        taskType: 'classification' as const,
         algo,
         features: feats,
         targetColumn: targetCol,
@@ -421,7 +490,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
     } catch {
       return null;
     }
-  }, [isMlDiagnosticChart, selectedMlModel, datasetRows, columns, xCol, yCol]);
+  }, [isMlDiagnosticChart, isMlRegressionChart, selectedMlModel, datasetRows, columns, xCol, yCol]);
 
   const mlEvaluation = useMemo(() => {
     if (!isMlDiagnosticChart) return undefined;
@@ -494,7 +563,10 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
 
     setSaving(true);
     try {
-      const svgContent = svgRef.current ? serializeSvgElement(svgRef.current) : undefined;
+      const exportSvgEl =
+        svgRef.current ||
+        (plateContainerRef.current ? composePlateSvgElement(plateContainerRef.current, 2) : null);
+      const svgContent = exportSvgEl ? serializeSvgElement(exportSvgEl) : undefined;
       const caption = buildFigureCaptionFromGeometry(figTitle || 'Scientific Figure', liveGeometry);
 
       let effectiveMlModelId: string | null = isMlDiagnosticChart ? selectedMlModel?.id || null : null;
@@ -508,8 +580,8 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
             body: JSON.stringify({
               projectId,
               datasetId: selectedDatasetId,
-              name: `${liveFallbackMl.targetColumn} Holdout Classifier (${liveFallbackMl.algo})`,
-              taskType: 'classification',
+              name: `${liveFallbackMl.targetColumn} Holdout ${liveFallbackMl.taskType === 'regression' ? 'Regressor' : 'Classifier'} (${liveFallbackMl.algo})`,
+              taskType: liveFallbackMl.taskType,
               algorithm: liveFallbackMl.algo,
               features: liveFallbackMl.features,
               targetColumn: liveFallbackMl.targetColumn,
@@ -517,12 +589,15 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
             }),
           });
           if (trainRes.ok) {
-            const trainedRecord = await trainRes.json();
-            effectiveMlModelId = trainedRecord.id;
-            setProjectMlModels((prev) => [trainedRecord, ...prev]);
-            setSelectedMlModelId(trainedRecord.id);
-            const snap = buildMlEvaluationSnapshot(trainedRecord);
-            if (snap) effectiveFigConfig = { ...effectiveFigConfig, mlEvaluation: snap };
+            const trainedPayload = await trainRes.json();
+            const trainedRecord = trainedPayload?.model || trainedPayload;
+            if (trainedRecord?.id) {
+              effectiveMlModelId = trainedRecord.id;
+              setProjectMlModels((prev) => [trainedRecord, ...prev]);
+              setSelectedMlModelId(trainedRecord.id);
+              const snap = buildMlEvaluationSnapshot(trainedRecord);
+              if (snap) effectiveFigConfig = { ...effectiveFigConfig, mlEvaluation: snap };
+            }
           }
         } catch {}
       }
@@ -718,7 +793,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
             </Link>
           )}
 
-          <FigureExporter svgRef={svgRef} figureTitle={figTitle || 'figure'} />
+          <FigureExporter svgRef={svgRef} plateRef={plateContainerRef} figureTitle={figTitle || 'figure'} />
 
           <button
             onClick={handleSaveOrUpdateFigure}
@@ -959,6 +1034,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                     <option value="bar">3. Bar Chart with Error Bars (SEM)</option>
                     <option value="violin">4. Violin Plot (KDE Envelope + Quartile Box)</option>
                     <option value="histogram_kde">5. Distribution Histogram + Smooth KDE Curve</option>
+                    <option value="pie_chart">5b. Category Proportion Pie Chart</option>
                   </optgroup>
                   <optgroup label="B. Regression & Continuous Plots">
                     <option value="scatter_regression">6. Scatter Plot + OLS Linear Fit Line</option>
@@ -967,6 +1043,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                   <optgroup label="C. Machine Learning & Diagnostics">
                     <option value="roc_curve">8. ROC Curve (TPR vs FPR with AUC Area)</option>
                     <option value="confusion_matrix">9. Confusion Matrix Heatmap (Counts & %)</option>
+                    <option value="actual_vs_predicted">9b. Actual vs Predicted Regression Plot</option>
                     <option value="pca_plot">10. PCA 2D Projection (PC1 vs PC2)</option>
                   </optgroup>
                   <optgroup label="D. Genomics & Specialized">
@@ -1017,9 +1094,19 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                     <div className="text-[11px] font-mono text-neutral-700 space-y-2">
                       {liveFallbackMl?.snapshot ? (
                         <p className="text-[#0A0A0A] font-semibold">
-                          Live Holdout Classifier Ready ({liveFallbackMl.algo.replace(/_/g, ' ')} on <code>{liveFallbackMl.targetColumn}</code> • AUC=
-                          {liveFallbackMl.snapshot.rocAuc?.toFixed(3) ?? '—'} • Acc=
-                          {liveFallbackMl.snapshot.accuracy !== undefined ? `${(liveFallbackMl.snapshot.accuracy * 100).toFixed(1)}%` : '—'}). Clicking Save Figure will persist this model automatically.
+                          {liveFallbackMl.taskType === 'regression' ? (
+                            <>
+                              Live Holdout Regressor Ready ({liveFallbackMl.algo.replace(/_/g, ' ')} on <code>{liveFallbackMl.targetColumn}</code> • R²=
+                              {liveFallbackMl.snapshot.r2?.toFixed(3) ?? '—'} • RMSE=
+                              {liveFallbackMl.snapshot.rmse?.toFixed(3) ?? '—'}). Clicking Save Figure will persist this model automatically.
+                            </>
+                          ) : (
+                            <>
+                              Live Holdout Classifier Ready ({liveFallbackMl.algo.replace(/_/g, ' ')} on <code>{liveFallbackMl.targetColumn}</code> • AUC=
+                              {liveFallbackMl.snapshot.rocAuc?.toFixed(3) ?? '—'} • Acc=
+                              {liveFallbackMl.snapshot.accuracy !== undefined ? `${(liveFallbackMl.snapshot.accuracy * 100).toFixed(1)}%` : '—'}). Clicking Save Figure will persist this model automatically.
+                            </>
+                          )}
                         </p>
                       ) : (
                         <p>No saved ML model exists yet for this dataset.</p>
@@ -1228,7 +1315,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                           ? xCol
                           : firstNum;
                       return (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+                        <div ref={plateContainerRef} className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
                           <FigureRenderer
                             chartType={chartType}
                             data={datasetRows}
@@ -1257,7 +1344,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
                         ? xCol
                         : catColsList[0]?.name || '';
                       return (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
+                        <div ref={plateContainerRef} className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
                           <FigureRenderer
                             key="A"
                             chartType={chartType}

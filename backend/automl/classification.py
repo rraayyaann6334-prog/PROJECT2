@@ -92,7 +92,7 @@ def build_classifier_estimator(
             voting=voting_mode,
         ), True
     if algo_id == "stacking_classifier":
-        inner_cv = max(2, min(5, int(params.get("cv", 3))))
+        inner_cv = max(2, min(int(params.get("cv", 3)), int(params.get("_min_class_count", 3))))
         return StackingClassifier(
             estimators=[
                 ("rf", RandomForestClassifier(n_estimators=70, class_weight="balanced", random_state=42, n_jobs=1)),
@@ -120,9 +120,10 @@ def build_classifier_estimator(
     if algo_id == "svm_classifier":
         return SVC(C=float(params.get("C", 1.0)), kernel=str(params.get("kernel", "rbf")), probability=True, class_weight="balanced", random_state=42), True
     if algo_id == "linear_svc":
-        return CalibratedClassifierCV(LinearSVC(C=float(params.get("C", 1.0)), class_weight="balanced", dual="auto", max_iter=3000, random_state=42), cv=3), True
+        cal_cv = max(2, min(3, int(params.get("_min_class_count", 3))))
+        return CalibratedClassifierCV(LinearSVC(C=float(params.get("C", 1.0)), class_weight="balanced", dual="auto", max_iter=3000, random_state=42), cv=cal_cv), True
     if algo_id == "nu_svc":
-        return NuSVC(nu=float(params.get("nu", 0.25)), probability=True, class_weight="balanced", random_state=42), True
+        return NuSVC(nu=min(0.45, float(params.get("nu", 0.25))), probability=True, class_weight="balanced", random_state=42), True
     if algo_id == "naive_bayes":
         return GaussianNB(var_smoothing=float(params.get("var_smoothing", 1e-9))), True
     if algo_id == "multinomial_nb":
@@ -230,8 +231,9 @@ def train_classification_suite(
 
     scoring = map_cv_scoring("classification", primary_metric, n_classes == 2)
     results: list[dict[str, Any]] = []
-
     total_algos = max(1, len(algorithms))
+
+    min_fold_minority = max(2, min_tr // max(2, n_splits))
     for idx, algo in enumerate(algorithms):
         aid = algo["id"]
         if progress_cb:
@@ -239,7 +241,8 @@ def train_classification_suite(
         t_start = time.time()
         try:
             def _builder(p: dict[str, Any]) -> tuple[Any, bool]:
-                return build_classifier_estimator(aid, p, n_classes, scale_pos_w)
+                p_with_meta = {**p, "_min_class_count": min_fold_minority}
+                return build_classifier_estimator(aid, p_with_meta, n_classes, scale_pos_w)
 
             manual_p = manual_map.get(aid)
             if isinstance(manual_p, dict) and len(manual_p) > 0:
@@ -283,8 +286,11 @@ def train_classification_suite(
 
             cv_scores = cross_val_score(pipe, X_train, y_train, cv=cv, groups=groups_train, scoring=scoring, error_score=np.nan)
             valid_cv = cv_scores[~np.isnan(cv_scores)]
-            cv_mean = float(np.mean(valid_cv)) if len(valid_cv) > 0 else None
+            raw_cv_mean = float(np.mean(valid_cv)) if len(valid_cv) > 0 else None
+            # Sklearn returns neg_log_loss as negative values; expose positive log_loss consistently
+            cv_mean = abs(raw_cv_mean) if (raw_cv_mean is not None and primary_metric == "log_loss") else raw_cv_mean
             cv_std = float(np.std(valid_cv)) if len(valid_cv) > 0 else None
+            display_cv_scores = [round(abs(float(s)) if primary_metric == "log_loss" else float(s), 4) for s in valid_cv]
 
             pipe.fit(X_train, y_train)
             y_pred = pipe.predict(X_test)
@@ -332,7 +338,7 @@ def train_classification_suite(
                     "testScore": round(test_primary, 4),
                     "cvMean": round(cv_mean, 4) if cv_mean is not None else None,
                     "cvStd": round(cv_std, 4) if cv_std is not None else None,
-                    "cvScores": [round(float(s), 4) for s in valid_cv],
+                    "cvScores": display_cv_scores,
                     "metrics": metrics,
                     "charts": charts,
                     "featureImportance": feat_imp,

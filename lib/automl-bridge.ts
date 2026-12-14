@@ -196,3 +196,44 @@ export function readAutoMlJobFiles(jobId: string): {
 
   return { progress, result };
 }
+
+export function cleanupAutoMlFiles(jobIds: string[], artifactPaths: string[] = []): number {
+  const { base, jobsDir, modelsDir, predictionsDir } = getAutoMlDirs();
+  const baseResolved = path.resolve(/*turbopackIgnore: true*/ base);
+  let removed = 0;
+
+  const tryUnlink = (filePath: string) => {
+    try {
+      const resolved = path.resolve(/*turbopackIgnore: true*/ filePath);
+      if (!resolved.startsWith(baseResolved + path.sep)) return;
+      if (fs.existsSync(/*turbopackIgnore: true*/ resolved)) {
+        fs.unlinkSync(/*turbopackIgnore: true*/ resolved);
+        removed++;
+      }
+    } catch {}
+  };
+
+  for (const ap of artifactPaths) {
+    if (ap) tryUnlink(ap);
+  }
+
+  const jobIdSet = new Set(jobIds.filter(Boolean));
+  if (jobIdSet.size > 0) {
+    for (const dir of [jobsDir, modelsDir, predictionsDir]) {
+      try {
+        if (!fs.existsSync(/*turbopackIgnore: true*/ dir)) continue;
+        const files = fs.readdirSync(/*turbopackIgnore: true*/ dir);
+        for (const f of files) {
+          for (const jid of jobIdSet) {
+            if (f === `${jid}.log` || f.startsWith(`${jid}_`)) {
+              tryUnlink(path.join(/*turbopackIgnore: true*/ dir, f));
+              break;
+            }
+          }
+        }
+      } catch {}
+    }
+  }
+
+  return removed;
+}

@@ -49,27 +49,73 @@ export interface ParseResult {
   columnCount: number;
 }
 
+function isMissingValue(v: any): boolean {
+  if (v === null || v === undefined) return true;
+  if (typeof v === 'number') return !Number.isFinite(v);
+  if (typeof v === 'string') {
+    const t = v.trim().toLowerCase();
+    return t === '' || t === 'na' || t === 'n/a' || t === 'nan' || t === 'null' || t === 'none' || t === 'undefined';
+  }
+  return false;
+}
+
+function parseNumericStrict(v: any): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'boolean' || isMissingValue(v)) return null;
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    const normalized = /^[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?([eE][+-]?\d+)?$/.test(trimmed)
+      ? trimmed.replace(/,/g, '')
+      : trimmed;
+    const n = Number(normalized);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function isLikelyDateString(s: string): boolean {
+  const t = s.trim();
+  if (!/^\d{4}[-/]\d{1,2}[-/]\d{1,2}([T ]\d{1,2}:\d{2}(:\d{2})?.*)?$/.test(t) &&
+      !/^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}(\s+\d{1,2}:\d{2}.*)?$/.test(t) &&
+      !/^[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}/.test(t) &&
+      !/^\d{1,2}[-\s][A-Za-z]{3,9}[-\s]\d{2,4}/.test(t)) {
+    return false;
+  }
+  return !isNaN(Date.parse(t));
+}
+
 export function parseCSVString(csvContent: string): Record<string, any>[] {
-  const result = Papa.parse(csvContent, {
+  const trimmed = (csvContent || '').replace(/^\uFEFF/, '').trim();
+  if (!trimmed) return [];
+  const result = Papa.parse(trimmed, {
     header: true,
     skipEmptyLines: 'greedy',
     dynamicTyping: true,
   });
-  return (result.data as Record<string, any>[]).filter((row) =>
-    Object.values(row).some((val) => val !== null && val !== undefined && val !== '')
+  const rows = (result.data as Record<string, any>[]).filter((row) =>
+    row &&
+    typeof row === 'object' &&
+    Object.values(row).some((val) => !isMissingValue(val))
   );
+  if (rows.length === 0 && result.errors && result.errors.length > 0) {
+    throw new Error(result.errors[0].message || 'Malformed CSV/TSV content');
+  }
+  return rows;
 }
 
 export function parseExcelBuffer(buffer: Buffer): Record<string, any>[] {
   const workbook = XLSX.read(buffer, { type: 'buffer' });
   const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) return [];
   const worksheet = workbook.Sheets[firstSheetName];
   const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: null });
-  return jsonData as Record<string, any>[];
+  return (jsonData as Record<string, any>[]).filter((row) =>
+    row && typeof row === 'object' && Object.values(row).some((val) => !isMissingValue(val))
+  );
 }
 
 export function detectColumnType(values: any[]): ColumnType {
-  const nonNulls = values.filter((v) => v !== null && v !== undefined && v !== '');
+  const nonNulls = values.filter((v) => !isMissingValue(v));
   if (nonNulls.length === 0) return 'text';
 
   // Check binary
@@ -95,29 +141,21 @@ export function detectColumnType(values: any[]): ColumnType {
   // Check numerical
   let numericCount = 0;
   for (const v of nonNulls) {
-    if (typeof v === 'number' && !isNaN(v)) {
+    if (parseNumericStrict(v) !== null) {
       numericCount++;
-    } else if (typeof v === 'string') {
-      const trimmed = v.trim();
-      if (/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(trimmed)) {
-        numericCount++;
-      }
     }
   }
   if (numericCount / nonNulls.length >= 0.9) {
     return 'numerical';
   }
 
-  // Check date
+  // Check date using strict calendar pattern (avoids matching IDs/ranges like "1-2")
   let dateCount = 0;
   for (const v of nonNulls) {
-    if (v instanceof Date) {
+    if (v instanceof Date && !isNaN(v.getTime())) {
       dateCount++;
-    } else if (typeof v === 'string') {
-      const parsed = Date.parse(v);
-      if (!isNaN(parsed) && (v.includes('-') || v.includes('/') || v.includes(':'))) {
-        dateCount++;
-      }
+    } else if (typeof v === 'string' && isLikelyDateString(v)) {
+      dateCount++;
     }
   }
   if (dateCount / nonNulls.length >= 0.85) {
@@ -162,7 +200,7 @@ export function inspectDataset(rows: Record<string, any>[]): {
 
   const columns: ColumnMetadata[] = colNames.map((colName) => {
     const rawValues = rows.map((r) => r[colName]);
-    const nonNulls = rawValues.filter((v) => v !== null && v !== undefined && v !== '');
+    const nonNulls = rawValues.filter((v) => !isMissingValue(v));
     const missingCount = totalRows - nonNulls.length;
     const missingPercentage = totalRows > 0 ? (missingCount / totalRows) * 100 : 0;
 
@@ -186,8 +224,8 @@ export function inspectDataset(rows: Record<string, any>[]): {
 
     if (type === 'numerical') {
       const numVals = nonNulls
-        .map((v) => (typeof v === 'number' ? v : parseFloat(String(v))))
-        .filter((v) => !isNaN(v))
+        .map((v) => parseNumericStrict(v))
+        .filter((v): v is number => v !== null)
         .sort((a, b) => a - b);
 
       if (numVals.length > 0) {
@@ -196,22 +234,26 @@ export function inspectDataset(rows: Record<string, any>[]): {
         meta.mean = Math.round(ss.mean(numVals) * 10000) / 10000;
         meta.median = Math.round(ss.median(numVals) * 10000) / 10000;
         try {
-          meta.mode = ss.mode(numVals);
+          const m = ss.mode(numVals);
+          if (Number.isFinite(m)) meta.mode = m;
         } catch {}
 
-        meta.std = numVals.length > 1 ? Math.round(ss.standardDeviation(numVals) * 10000) / 10000 : 0;
-        meta.variance = Math.round(Math.pow(meta.std, 2) * 10000) / 10000;
-        meta.sem = numVals.length > 1 ? Math.round((meta.std / Math.sqrt(numVals.length)) * 10000) / 10000 : 0;
+        const sampleSd = numVals.length > 1 ? ss.sampleStandardDeviation(numVals) : 0;
+        meta.std = Number.isFinite(sampleSd) ? Math.round(sampleSd * 10000) / 10000 : 0;
+        meta.variance = Math.round(sampleSd * sampleSd * 10000) / 10000;
+        meta.sem = numVals.length > 1 ? Math.round((sampleSd / Math.sqrt(numVals.length)) * 10000) / 10000 : 0;
         meta.q25 = Math.round(ss.quantile(numVals, 0.25) * 10000) / 10000;
         meta.q75 = Math.round(ss.quantile(numVals, 0.75) * 10000) / 10000;
         meta.iqr = Math.round((meta.q75 - meta.q25) * 10000) / 10000;
 
         try {
-          if (numVals.length >= 3) {
-            meta.skewness = Math.round(ss.sampleSkewness(numVals) * 1000) / 1000;
+          if (numVals.length >= 3 && sampleSd > 0) {
+            const sk = ss.sampleSkewness(numVals);
+            if (Number.isFinite(sk)) meta.skewness = Math.round(sk * 1000) / 1000;
           }
-          if (numVals.length >= 4) {
-            meta.kurtosis = Math.round(ss.sampleKurtosis(numVals) * 1000) / 1000;
+          if (numVals.length >= 4 && sampleSd > 0) {
+            const kt = ss.sampleKurtosis(numVals);
+            if (Number.isFinite(kt)) meta.kurtosis = Math.round(kt * 1000) / 1000;
           }
         } catch {}
 
@@ -258,12 +300,12 @@ export function inspectDataset(rows: Record<string, any>[]): {
     return meta;
   });
 
-  // Calculate duplicate rows (sample up to 5,000 rows to bound memory overhead)
-  const sampleForDuplicates = rows.length > 5000 ? rows.slice(0, 5000) : rows;
+  // Calculate duplicate rows using exact JSON signatures (sample above 25,000 rows)
+  const sampleForDuplicates = rows.length > 25000 ? rows.slice(0, 25000) : rows;
   const rowSignatures = new Set<string>();
   let duplicateRowsCount = 0;
   for (const row of sampleForDuplicates) {
-    const sig = Object.values(row).join('|');
+    const sig = JSON.stringify(colNames.map((c) => row[c] ?? null));
     if (rowSignatures.has(sig)) {
       duplicateRowsCount++;
     } else {
@@ -271,7 +313,7 @@ export function inspectDataset(rows: Record<string, any>[]): {
     }
   }
 
-  if (rows.length > 5000 && duplicateRowsCount > 0) {
+  if (rows.length > 25000 && duplicateRowsCount > 0) {
     duplicateRowsCount = Math.round((duplicateRowsCount / sampleForDuplicates.length) * rows.length);
   }
 
@@ -335,8 +377,8 @@ export function applyCleaningStep(
       const seen = new Set<string>();
       return data.filter((row: any) => {
         const key = subsetCols
-          ? subsetCols.map((c: string) => String(row[c])).join('|')
-          : Object.values(row).join('|');
+          ? JSON.stringify(subsetCols.map((c: string) => row[c] ?? null))
+          : JSON.stringify(Object.keys(row).sort().map((k) => row[k] ?? null));
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
@@ -368,13 +410,13 @@ export function applyCleaningStep(
       const method = step.params.method || 'median'; // 'mean', 'median', 'mode', 'drop_rows', 'constant', 'ffill'
 
       if (method === 'drop_rows') {
-        return data.filter((r: any) => r[col] !== null && r[col] !== undefined && r[col] !== '');
+        return data.filter((r: any) => !isMissingValue(r[col]));
       }
 
       if (method === 'ffill') {
         let lastKnownVal: any = null;
         return data.map((r: any) => {
-          if (r[col] !== null && r[col] !== undefined && r[col] !== '') {
+          if (!isMissingValue(r[col])) {
             lastKnownVal = r[col];
           } else if (lastKnownVal !== null) {
             r[col] = lastKnownVal;
@@ -385,29 +427,31 @@ export function applyCleaningStep(
 
       const validVals = data
         .map((r: any) => r[col])
-        .filter((v: any) => v !== null && v !== undefined && v !== '');
+        .filter((v: any) => !isMissingValue(v));
 
       let fillVal: any = 0;
       if (method === 'mean') {
-        const numVals = validVals.map(Number).filter((v: any) => !isNaN(v));
+        const numVals = validVals.map(parseNumericStrict).filter((v): v is number => v !== null);
         fillVal = numVals.length > 0 ? Math.round(ss.mean(numVals) * 1000) / 1000 : 0;
       } else if (method === 'median') {
-        const numVals = validVals.map(Number).filter((v: any) => !isNaN(v));
+        const numVals = validVals.map(parseNumericStrict).filter((v): v is number => v !== null);
         fillVal = numVals.length > 0 ? Math.round(ss.median(numVals) * 1000) / 1000 : 0;
       } else if (method === 'mode') {
         if (validVals.length > 0) {
-          const counts: Record<string, number> = {};
+          const counts: Record<string, { raw: any; n: number }> = {};
           validVals.forEach((v: any) => {
-            counts[String(v)] = (counts[String(v)] || 0) + 1;
+            const k = String(v);
+            if (!counts[k]) counts[k] = { raw: v, n: 0 };
+            counts[k].n++;
           });
-          fillVal = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+          fillVal = Object.values(counts).sort((a, b) => b.n - a.n)[0].raw;
         }
       } else if (method === 'constant') {
         fillVal = step.params.constantValue ?? 0;
       }
 
       return data.map((r: any) => {
-        if (r[col] === null || r[col] === undefined || r[col] === '') {
+        if (isMissingValue(r[col])) {
           r[col] = fillVal;
         }
         return r;
@@ -418,19 +462,19 @@ export function applyCleaningStep(
       if (!step.column) return data;
       const col = step.column;
       const numVals = data
-        .map((r: any) => Number(r[col]))
-        .filter((v: any) => !isNaN(v))
+        .map((r: any) => parseNumericStrict(r[col]))
+        .filter((v): v is number => v !== null)
         .sort((a: number, b: number) => a - b);
 
       if (numVals.length < 4) return data;
 
-      const rule = step.params.rule || 'iqr'; // 'iqr' or 'z_score'
+      const rule = step.params.rule || step.params.method || 'iqr'; // 'iqr' or 'z_score'
       let lower = 0;
       let upper = 0;
 
       if (rule === 'z_score') {
         const mean = ss.mean(numVals);
-        const std = ss.standardDeviation(numVals) || 1;
+        const std = (numVals.length > 1 ? ss.sampleStandardDeviation(numVals) : 0) || 1;
         lower = mean - 3 * std;
         upper = mean + 3 * std;
       } else {
@@ -444,14 +488,14 @@ export function applyCleaningStep(
       const treatment = step.params.treatment || 'filter'; // 'filter', 'cap', 'impute_mean'
       if (treatment === 'filter') {
         return data.filter((r: any) => {
-          const val = Number(r[col]);
-          if (isNaN(val)) return true;
+          const val = parseNumericStrict(r[col]);
+          if (val === null) return true;
           return val >= lower && val <= upper;
         });
       } else if (treatment === 'cap') {
         return data.map((r: any) => {
-          const val = Number(r[col]);
-          if (!isNaN(val)) {
+          const val = parseNumericStrict(r[col]);
+          if (val !== null) {
             if (val < lower) r[col] = Math.round(lower * 1000) / 1000;
             else if (val > upper) r[col] = Math.round(upper * 1000) / 1000;
           }
@@ -461,8 +505,8 @@ export function applyCleaningStep(
         const inliers = numVals.filter((v) => v >= lower && v <= upper);
         const inlierMean = inliers.length > 0 ? ss.mean(inliers) : 0;
         return data.map((r: any) => {
-          const val = Number(r[col]);
-          if (!isNaN(val) && (val < lower || val > upper)) {
+          const val = parseNumericStrict(r[col]);
+          if (val !== null && (val < lower || val > upper)) {
             r[col] = Math.round(inlierMean * 1000) / 1000;
           }
           return r;
@@ -476,17 +520,17 @@ export function applyCleaningStep(
       const col = step.column;
       const scaleType = step.params.type || 'z_score'; // 'z_score', 'min_max', 'robust'
       const numVals = data
-        .map((r: any) => Number(r[col]))
-        .filter((v: any) => !isNaN(v));
+        .map((r: any) => parseNumericStrict(r[col]))
+        .filter((v): v is number => v !== null);
 
       if (numVals.length < 2) return data;
 
       if (scaleType === 'z_score') {
         const mean = ss.mean(numVals);
-        const std = ss.standardDeviation(numVals) || 1;
+        const std = ss.sampleStandardDeviation(numVals) || 1;
         return data.map((r: any) => {
-          const val = Number(r[col]);
-          if (!isNaN(val)) {
+          const val = parseNumericStrict(r[col]);
+          if (val !== null) {
             r[col] = Math.round(((val - mean) / std) * 10000) / 10000;
           }
           return r;
@@ -496,8 +540,8 @@ export function applyCleaningStep(
         const max = ss.max(numVals);
         const range = max - min || 1;
         return data.map((r: any) => {
-          const val = Number(r[col]);
-          if (!isNaN(val)) {
+          const val = parseNumericStrict(r[col]);
+          if (val !== null) {
             r[col] = Math.round(((val - min) / range) * 10000) / 10000;
           }
           return r;
@@ -509,8 +553,8 @@ export function applyCleaningStep(
         const q75 = ss.quantile(sorted, 0.75);
         const iqr = q75 - q25 || 1;
         return data.map((r: any) => {
-          const val = Number(r[col]);
-          if (!isNaN(val)) {
+          const val = parseNumericStrict(r[col]);
+          if (val !== null) {
             r[col] = Math.round(((val - median) / iqr) * 10000) / 10000;
           }
           return r;
@@ -575,7 +619,7 @@ export function applyCleaningStep(
     case 'standardize_text': {
       if (!step.column) return data;
       const col = step.column;
-      const operation = step.params.operation || 'trim_lower'; // 'trim', 'lower', 'upper', 'title', 'trim_lower'
+      const operation = step.params.operation || step.params.mode || 'trim_lower'; // 'trim', 'lower', 'upper', 'title', 'trim_lower'
 
       return data.map((r: any) => {
         let val = String(r[col] ?? '');
@@ -599,15 +643,15 @@ export function applyCleaningStep(
 
       return data.filter((r: any) => {
         const val = r[col];
-        if (operator === 'equals') return String(val) === String(operand);
-        if (operator === 'not_equals') return String(val) !== String(operand);
-        const numVal = Number(val);
-        const numOperand = Number(operand);
-        if (operator === 'greater_than') return numVal > numOperand;
-        if (operator === 'less_than') return numVal < numOperand;
-        if (operator === 'gte') return numVal >= numOperand;
-        if (operator === 'lte') return numVal <= numOperand;
-        if (operator === 'contains') return String(val).toLowerCase().includes(String(operand).toLowerCase());
+        if (operator === 'equals') return String(val ?? '') === String(operand);
+        if (operator === 'not_equals') return String(val ?? '') !== String(operand);
+        const numVal = parseNumericStrict(val);
+        const numOperand = parseNumericStrict(operand);
+        if (operator === 'greater_than') return numVal !== null && numOperand !== null && numVal > numOperand;
+        if (operator === 'less_than') return numVal !== null && numOperand !== null && numVal < numOperand;
+        if (operator === 'gte') return numVal !== null && numOperand !== null && numVal >= numOperand;
+        if (operator === 'lte') return numVal !== null && numOperand !== null && numVal <= numOperand;
+        if (operator === 'contains') return String(val ?? '').toLowerCase().includes(String(operand).toLowerCase());
         return true;
       });
     }

@@ -306,7 +306,10 @@ export async function evaluateOrTrainMlTool(params: {
   const { projectId, datasetId, action, algorithm = 'logistic_regression', targetColumn, features } = params;
 
   const savedModels = await prisma.mlModel.findMany({
-    where: { projectId },
+    where: {
+      projectId,
+      ...(datasetId ? { datasetId } : {}),
+    },
     orderBy: { createdAt: 'desc' },
   });
 

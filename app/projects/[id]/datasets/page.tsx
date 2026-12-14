@@ -198,7 +198,7 @@ export default function ProjectDatasetsPage() {
           {uploading ? 'Parsing Dataset Locally...' : 'Drag & Drop CSV or Excel File'}
         </h3>
         <p className="text-xs text-neutral-500 mt-1">
-          Supports .CSV, .TSV, .XLSX, and .XLS up to 250 MB. Zero network transmission.
+          Supports .CSV, .TSV, .XLSX, and .XLS up to 150 MB. Processed locally on your workstation.
         </p>
 
         <div className="mt-4 flex items-center justify-center gap-2">

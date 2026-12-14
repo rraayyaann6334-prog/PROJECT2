@@ -240,7 +240,7 @@ export default function CreateProjectPage() {
               />
               <div>
                 <div className="text-xs font-bold text-[#0A0A0A]">
-                  Clinical Drug Efficacy (N = 80)
+                  Clinical Drug Efficacy (N = 30)
                 </div>
                 <div className="text-[11px] text-neutral-500 mt-0.5">
                   Pre-loads t-test, Box/Jitter figure, and Logistic Regression responder model.
@@ -264,7 +264,7 @@ export default function CreateProjectPage() {
               />
               <div>
                 <div className="text-xs font-bold text-[#0A0A0A]">
-                  Cancer Gene Expression (N = 60)
+                  Cancer Gene Expression (N = 20)
                 </div>
                 <div className="text-[11px] text-neutral-500 mt-0.5">
                   RNA-seq TP53, EGFR, MYC oncogenes across tumor stages.
@@ -288,7 +288,7 @@ export default function CreateProjectPage() {
               />
               <div>
                 <div className="text-xs font-bold text-[#0A0A0A]">
-                  Perovskite Solar Cells (N = 75)
+                  Perovskite Solar Cells (N = 12)
                 </div>
                 <div className="text-[11px] text-neutral-500 mt-0.5">
                   Thin-film optoelectronics, bandgap vs efficiency analysis.

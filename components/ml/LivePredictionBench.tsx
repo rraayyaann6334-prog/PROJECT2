@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Play, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react';
 import { parseJsonResponse } from '@/lib/http-response';
 
@@ -19,9 +19,9 @@ export default function LivePredictionBench({
   taskType,
   features,
 }: LivePredictionBenchProps) {
-  const [inputs, setInputs] = useState<Record<string, number>>(() => {
-    const init: Record<string, number> = {};
-    features.forEach((f) => (init[f] = 10.0));
+  const [inputs, setInputs] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    features.forEach((f) => (init[f] = '0'));
     return init;
   });
 
@@ -33,14 +33,34 @@ export default function LivePredictionBench({
     explanation?: string;
   } | null>(null);
 
+  const featuresKey = features.join('|');
+  useEffect(() => {
+    const init: Record<string, string> = {};
+    features.forEach((f) => (init[f] = '0'));
+    setInputs(init);
+    setResult(null);
+    setError(null);
+  }, [modelId, featuresKey]);
+
   const handleInputChange = (feat: string, val: string) => {
     setInputs((prev) => ({
       ...prev,
-      [feat]: parseFloat(val) || 0,
+      [feat]: val,
     }));
   };
 
   const handleRunPredict = async () => {
+    const parsedInputs: Record<string, any> = {};
+    for (const f of features) {
+      const raw = (inputs[f] ?? '').trim();
+      if (raw === '') {
+        setError(`Enter a value for feature "${f}".`);
+        return;
+      }
+      const num = Number(raw);
+      parsedInputs[f] = !Number.isNaN(num) ? num : raw;
+    }
+
     setLoading(true);
     setError(null);
     setResult(null);
@@ -48,7 +68,7 @@ export default function LivePredictionBench({
       const res = await fetch('/api/ml/predict', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ modelId, inputValues: inputs }),
+        body: JSON.stringify({ modelId, inputValues: parsedInputs }),
       });
       const data = await parseJsonResponse(res, 'Prediction failed');
       setResult(data);

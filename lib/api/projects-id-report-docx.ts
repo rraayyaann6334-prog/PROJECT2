@@ -506,6 +506,33 @@ export async function POST(
               new Paragraph({ text: '', spacing: { after: 160 } })
             );
           }
+
+          if (optEnabled('includeMlPlots')) {
+            const embedMlImg = (pngUrl: string | undefined, cap: string) => {
+              const buf = dataUrlToBuffer(pngUrl);
+              if (!buf) return;
+              children.push(
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  children: [
+                    new ImageRun({
+                      type: 'png',
+                      data: buf,
+                      transformation: { width: 420, height: 310 },
+                    }),
+                  ],
+                  spacing: { before: 80, after: 40 },
+                }),
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  children: [new TextRun({ text: cap, italics: true, size: 17, color: '525252' })],
+                  spacing: { after: 140 },
+                })
+              );
+            };
+            embedMlImg(m.rocPng, `Diagnostic Plot — ${m.name}`);
+            embedMlImg(m.cmPng, `Confusion Matrix Heatmap — ${m.name}`);
+          }
         });
       } else {
         children.push(...createParagraphs('No ML models selected for the active dataset.'));

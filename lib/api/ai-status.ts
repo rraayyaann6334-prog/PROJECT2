@@ -6,6 +6,8 @@ export async function GET(req: NextRequest) {
   try {
     const overrides = extractAIConfigOverrides(req.headers);
     const aiConfig = getOpenAIConfig(overrides);
+    const { searchParams } = new URL(req.url);
+    const requestedEndpoint = searchParams.get('ollamaEndpoint')?.trim();
 
     let ollamaEndpoint = 'http://localhost:11434';
     let defaultOllamaModel = 'llama3';
@@ -18,6 +20,15 @@ export async function GET(req: NextRequest) {
       if (settings?.ollamaModel) defaultOllamaModel = settings.ollamaModel;
     } catch {}
 
+    if (requestedEndpoint) {
+      try {
+        const parsed = new URL(requestedEndpoint);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          ollamaEndpoint = requestedEndpoint;
+        }
+      } catch {}
+    }
+
     const isLocalOllamaUrl = ollamaEndpoint.includes('localhost') || ollamaEndpoint.includes('127.0.0.1');
     const ollamaStatus =
       process.env.VERCEL === '1' && isLocalOllamaUrl
@@ -28,6 +39,10 @@ export async function GET(req: NextRequest) {
     let primaryProvider = 'offline_scientific_engine';
     if (aiConfig.hasKey) {
       primaryProvider = aiConfig.provider;
+    } else if (aiConfig.groq.configured) {
+      primaryProvider = 'groq';
+    } else if (aiConfig.openai.configured) {
+      primaryProvider = 'openai';
     } else if (ollamaStatus.online) {
       primaryProvider = 'local_ollama';
     }
@@ -55,18 +70,20 @@ export async function GET(req: NextRequest) {
         ],
       },
       openai: {
-        configured: aiConfig.provider === 'groq' ? aiConfig.groq.configured : aiConfig.openai.configured,
-        maskedKey: aiConfig.provider === 'groq' ? aiConfig.groq.maskedKey : aiConfig.openai.maskedKey,
-        model: aiConfig.model,
+        configured: aiConfig.openai.configured,
+        maskedKey: aiConfig.openai.maskedKey,
+        model: aiConfig.openai.model,
         responsesApi: true,
         webSearchSupported: true,
         reasoningEffort: 'medium',
       },
       ollama: {
         online: ollamaStatus.online,
+        configured: ollamaStatus.online,
         endpoint: ollamaEndpoint,
         models: ollamaStatus.models.map((m) => m.name),
         defaultModel: defaultOllamaModel,
+        error: ollamaStatus.error,
       },
       offlineEngine: {
         ready: true,

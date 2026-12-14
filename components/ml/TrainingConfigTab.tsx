@@ -46,6 +46,8 @@ interface TrainingConfigTabProps {
   setComputeBudget: (v: 'fast' | 'balanced' | 'thorough') => void;
   selectedAlgorithms: string[];
   toggleAlgorithm: (id: string) => void;
+  selectedFeatures: string[];
+  toggleFeature: (colName: string) => void;
   manualHyperparams: Record<string, Record<string, any>>;
   setManualHyperparam: (algoId: string, hpName: string, value: any) => void;
   handleDuplicates: boolean;
@@ -88,6 +90,8 @@ export default function TrainingConfigTab({
   setComputeBudget,
   selectedAlgorithms,
   toggleAlgorithm,
+  selectedFeatures,
+  toggleFeature,
   manualHyperparams,
   setManualHyperparam,
   handleDuplicates,
@@ -383,6 +387,36 @@ export default function TrainingConfigTab({
               </label>
             )}
           </div>
+
+          {Array.isArray(profile?.columns) && profile.columns.length > 0 && (
+            <div className="pt-2 border-t border-neutral-200 space-y-2">
+              <div className="flex items-center justify-between text-[10px] font-mono text-neutral-600 uppercase">
+                <span>ACTIVE PREDICTOR FEATURES ({selectedFeatures.length > 0 ? selectedFeatures.length : 'Auto-Detected'})</span>
+                <span className="text-neutral-400">Click columns to include or exclude from modeling</span>
+              </div>
+              <div className="max-h-28 overflow-y-auto flex flex-wrap gap-1.5">
+                {(profile.columns as any[])
+                  .filter((c) => c.name !== targetOverride && c.name !== timeColumn)
+                  .map((c) => {
+                    const active = selectedFeatures.includes(c.name);
+                    return (
+                      <button
+                        key={c.name}
+                        type="button"
+                        onClick={() => toggleFeature(c.name)}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-mono border transition-colors ${
+                          active
+                            ? 'bg-[#0A0A0A] text-white border-[#0A0A0A] font-semibold'
+                            : 'bg-white text-neutral-600 border-neutral-300 hover:border-[#0A0A0A]'
+                        }`}
+                      >
+                        {c.name}
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Algorithm Selection Grid */}

@@ -84,7 +84,8 @@ def train_anomaly_suite(
                 pros = ["Linear/sublinear O(N log N) random tree isolation", "Requires no distance scaling assumptions"]
                 cons = ["Axis-aligned random cuts dilute subtle correlated subspace anomalies"]
             elif aid == "local_outlier_factor":
-                n_nbrs = int(mp.get("n_neighbors", max(10, min(25, len(X_scaled) // 4))))
+                n_nbrs = int(mp.get("n_neighbors", max(5, min(25, len(X_scaled) // 4))))
+                n_nbrs = max(2, min(n_nbrs, max(2, len(X_scaled) - 1)))
                 est = LocalOutlierFactor(n_neighbors=n_nbrs, contamination=contam, novelty=True)
                 est.fit(X_scaled)
                 preds = est.predict(X_scaled)

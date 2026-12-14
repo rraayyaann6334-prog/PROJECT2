@@ -30,7 +30,7 @@ export default function SettingsPage() {
   const [groqConfigured, setGroqConfigured] = useState(false);
   const [groqMaskedKey, setGroqMaskedKey] = useState<string | null>(null);
   const [openaiApiKey, setOpenaiApiKey] = useState('');
-  const [openaiModel, setOpenaiModel] = useState('gpt-6.2-sol');
+  const [openaiModel, setOpenaiModel] = useState('gpt-4o-mini');
   const [openaiConfigured, setOpenaiConfigured] = useState(false);
   const [openaiMaskedKey, setOpenaiMaskedKey] = useState<string | null>(null);
 
@@ -51,9 +51,7 @@ export default function SettingsPage() {
       if (raw) {
         const cfg = JSON.parse(raw);
         if (cfg.aiProvider) hdrs['x-ai-provider'] = cfg.aiProvider;
-        if (cfg.groqApiKey) hdrs['x-groq-api-key'] = cfg.groqApiKey;
         if (cfg.groqModel) hdrs['x-groq-model'] = cfg.groqModel;
-        if (cfg.openaiApiKey) hdrs['x-openai-api-key'] = cfg.openaiApiKey;
         if (cfg.openaiModel) hdrs['x-openai-model'] = cfg.openaiModel;
       }
     } catch {}
@@ -84,7 +82,7 @@ export default function SettingsPage() {
         if (settingsRes.openai) {
           setOpenaiConfigured(!!settingsRes.openai.configured);
           setOpenaiMaskedKey(settingsRes.openai.maskedKey || null);
-          setOpenaiModel(settingsRes.openai.model || 'gpt-6.2-sol');
+          setOpenaiModel(settingsRes.openai.model || 'gpt-4o-mini');
         }
       }
 
@@ -109,14 +107,18 @@ export default function SettingsPage() {
   const handleTestOllama = async () => {
     setPinging(true);
     try {
-      const res = await fetch('/api/ai/status');
+      const q = ollamaEndpoint.trim()
+        ? `?ollamaEndpoint=${encodeURIComponent(ollamaEndpoint.trim())}`
+        : '';
+      const res = await fetch(`/api/ai/status${q}`, { headers: getStoredHeaders() });
       const data = await res.json();
+      const ol = data.ollama || {};
       setOllamaStatus({
-        online: !!data.online,
-        error: data.online ? undefined : 'Connection refused at endpoint',
+        online: !!ol.online,
+        error: ol.online ? undefined : ol.error || 'Connection refused at endpoint',
       });
-      if (Array.isArray(data.models)) {
-        setAvailableModels(data.models);
+      if (Array.isArray(ol.models)) {
+        setAvailableModels(ol.models);
       }
     } catch (err: any) {
       setOllamaStatus({ online: false, error: err.message });
@@ -151,19 +153,16 @@ export default function SettingsPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save settings');
 
-      // Mirror runtime AI key settings in localStorage so serverless deployments (Vercel) retain user-entered keys across cold starts
+      // Store ONLY non-secret provider/model preferences in localStorage; API keys remain strictly server-side
       try {
-        const existingRaw = localStorage.getItem('rm_ai_config');
-        const existing = existingRaw ? JSON.parse(existingRaw) : {};
-        const nextStored = {
-          ...existing,
-          aiProvider,
-          groqModel,
-          openaiModel,
-          ...(groqApiKey.trim() ? { groqApiKey: groqApiKey.trim() } : {}),
-          ...(openaiApiKey.trim() ? { openaiApiKey: openaiApiKey.trim() } : {}),
-        };
-        localStorage.setItem('rm_ai_config', JSON.stringify(nextStored));
+        localStorage.setItem(
+          'rm_ai_config',
+          JSON.stringify({
+            aiProvider,
+            groqModel,
+            openaiModel,
+          })
+        );
       } catch {}
 
       if (data.groq) {
@@ -339,10 +338,10 @@ export default function SettingsPage() {
                 onChange={(e) => setOpenaiModel(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs font-mono focus:outline-none focus:border-[#0A0A0A]"
               >
-                <option value="gpt-6.2-sol">gpt-6.2-sol (Primary • Responses API + Web Search + Reasoning)</option>
-                <option value="gpt-6.2-sol-healthcare">gpt-6.2-sol-healthcare (Biomedical & Clinical Specialization)</option>
-                <option value="gpt-6.2-astra">gpt-6.2-astra (Extended Frontier Reasoning)</option>
-                <option value="gpt-4o-mini">gpt-4o-mini (Legacy Compatibility)</option>
+                <option value="gpt-4o-mini">gpt-4o-mini (Fast • Cost-Efficient Reasoning)</option>
+                <option value="gpt-4o">gpt-4o (Flagship Multimodal &amp; Web Search)</option>
+                <option value="gpt-4.1">gpt-4.1 (High-Precision Scientific Analysis)</option>
+                <option value="o4-mini">o4-mini (Extended Structured Reasoning)</option>
               </select>
             </div>
           </div>

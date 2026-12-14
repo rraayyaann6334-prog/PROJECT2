@@ -3,10 +3,16 @@
 import React, { useState } from 'react';
 import { FileCode, Image, FileText, Check } from 'lucide-react';
 import { jsPDF } from 'jspdf';
-import { serializeSvgElement, svgElementToPngDataUrl } from '@/lib/svg-export-utils';
+import {
+  composePlateSvgElement,
+  serializeSvgElement,
+  svgElementToCanvasData,
+  svgElementToPngDataUrl,
+} from '@/lib/svg-export-utils';
 
 interface FigureExporterProps {
   svgRef: React.RefObject<SVGSVGElement | null>;
+  plateRef?: React.RefObject<HTMLDivElement | null>;
   figureTitle?: string;
 }
 
@@ -104,8 +110,13 @@ function canvasToTIFFBlob(canvas: HTMLCanvasElement, dpi = 300): Blob {
   return new Blob([buffer], { type: 'image/tiff' });
 }
 
-export default function FigureExporter({ svgRef, figureTitle = 'figure' }: FigureExporterProps) {
+export default function FigureExporter({ svgRef, plateRef, figureTitle = 'figure' }: FigureExporterProps) {
   const [downloading, setDownloading] = useState<string | null>(null);
+
+  const resolveExportSvg = (): SVGSVGElement | null => {
+    if (svgRef.current) return svgRef.current;
+    return composePlateSvgElement(plateRef?.current ?? null, 2);
+  };
 
   const getCleanFileName = (ext: string) => {
     return `${figureTitle.replace(/[^a-zA-Z0-9_-]/g, '_')}_${Date.now()}.${ext}`;
@@ -113,9 +124,10 @@ export default function FigureExporter({ svgRef, figureTitle = 'figure' }: Figur
 
   // 1. Export Vector SVG
   const exportSVG = () => {
-    if (!svgRef.current) return;
+    const targetSvg = resolveExportSvg();
+    if (!targetSvg) return;
     setDownloading('svg');
-    const source = serializeSvgElement(svgRef.current);
+    const source = serializeSvgElement(targetSvg);
 
     const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -131,10 +143,11 @@ export default function FigureExporter({ svgRef, figureTitle = 'figure' }: Figur
 
   // 2. Export High-DPI Raster PNG
   const exportPNG = async (dpi = 300) => {
-    if (!svgRef.current) return;
+    const targetSvg = resolveExportSvg();
+    if (!targetSvg) return;
     setDownloading(`png-${dpi}`);
     try {
-      const { dataUrl } = await svgElementToPngDataUrl(svgRef.current, dpi / 96);
+      const { dataUrl } = await svgElementToPngDataUrl(targetSvg, dpi / 96);
       const link = document.createElement('a');
       link.href = dataUrl;
       link.download = getCleanFileName('png');
@@ -149,101 +162,70 @@ export default function FigureExporter({ svgRef, figureTitle = 'figure' }: Figur
   };
 
   // 3. Export Native TIFF (Publication Standard 300 DPI)
-  const exportTIFF = (dpi = 300) => {
-    if (!svgRef.current) return;
+  const exportTIFF = async (dpi = 300) => {
+    const targetSvg = resolveExportSvg();
+    if (!targetSvg) return;
     setDownloading('tiff');
-
-    const svg = svgRef.current;
-    const serializer = new XMLSerializer();
-    const svgStr = serializer.serializeToString(svg);
-
-    const scaleFactor = dpi / 96;
-    const width = Math.floor((svg.clientWidth || 600) * scaleFactor);
-    const height = Math.floor((svg.clientHeight || 420) * scaleFactor);
-
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, width, height);
-
-    const img = new window.Image();
-    const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(svgBlob);
-
-    img.onload = () => {
-      ctx.drawImage(img, 0, 0, width, height);
-      URL.revokeObjectURL(url);
-      try {
-        const tiffBlob = canvasToTIFFBlob(canvas, dpi);
-        const tiffUrl = URL.createObjectURL(tiffBlob);
-        const link = document.createElement('a');
-        link.href = tiffUrl;
-        link.download = getCleanFileName('tiff');
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(tiffUrl);
-      } catch (err) {
-        console.error('TIFF generation error:', err);
-      } finally {
-        setTimeout(() => setDownloading(null), 1000);
-      }
-    };
-    img.src = url;
+    try {
+      const { canvas } = await svgElementToCanvasData(targetSvg, dpi / 96);
+      const tiffBlob = canvasToTIFFBlob(canvas, dpi);
+      const tiffUrl = URL.createObjectURL(tiffBlob);
+      const link = document.createElement('a');
+      link.href = tiffUrl;
+      link.download = getCleanFileName('tiff');
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(tiffUrl);
+    } catch (err) {
+      console.error('TIFF generation error:', err);
+    } finally {
+      setTimeout(() => setDownloading(null), 1000);
+    }
   };
 
   // 4. Export PDF
-  const exportPDF = () => {
-    if (!svgRef.current) return;
+  const exportPDF = async () => {
+    const targetSvg = resolveExportSvg();
+    if (!targetSvg) return;
     setDownloading('pdf');
-
-    const svg = svgRef.current;
-    const serializer = new XMLSerializer();
-    const svgStr = serializer.serializeToString(svg);
-
-    const canvas = document.createElement('canvas');
-    const width = (svg.clientWidth || 600) * 2;
-    const height = (svg.clientHeight || 420) * 2;
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, width, height);
-
-    const img = new window.Image();
-    const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(svgBlob);
-
-    img.onload = () => {
-      ctx.drawImage(img, 0, 0, width, height);
-      URL.revokeObjectURL(url);
-      const imgData = canvas.toDataURL('image/png');
-
+    try {
+      const { dataUrl, width, height } = await svgElementToCanvasData(targetSvg, 2);
+      const isLandscape = width > height;
       const pdf = new jsPDF({
-        orientation: width > height ? 'landscape' : 'portrait',
+        orientation: isLandscape ? 'landscape' : 'portrait',
         unit: 'mm',
         format: 'a4',
       });
 
+      const pageW = isLandscape ? 297 : 210;
+      const pageH = isLandscape ? 210 : 297;
+      const marginX = 15;
+      const topY = 28;
+      const maxDrawW = pageW - marginX * 2;
+      const maxDrawH = pageH - topY - 15;
+      let drawW = maxDrawW;
+      let drawH = (drawW * height) / Math.max(1, width);
+      if (drawH > maxDrawH) {
+        drawH = maxDrawH;
+        drawW = (drawH * width) / Math.max(1, height);
+      }
+
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(14);
-      pdf.text(figureTitle, 15, 15);
+      pdf.text(figureTitle, marginX, 15);
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(9);
       pdf.setTextColor(100);
-      pdf.text('Generated via ResearchMate Local Scientific Platform (300 DPI)', 15, 22);
+      pdf.text('Generated via ResearchMate Local Scientific Platform (300 DPI)', marginX, 22);
 
-      pdf.addImage(imgData, 'PNG', 15, 28, 180, (180 * height) / width);
+      pdf.addImage(dataUrl, 'PNG', marginX, topY, drawW, drawH);
       pdf.save(getCleanFileName('pdf'));
+    } catch (err) {
+      console.error('PDF export error:', err);
+    } finally {
       setTimeout(() => setDownloading(null), 1000);
-    };
-    img.src = url;
+    }
   };
 
   return (

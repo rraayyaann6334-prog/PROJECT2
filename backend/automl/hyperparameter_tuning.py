@@ -56,8 +56,11 @@ def map_cv_scoring(task_type: str, primary_metric: str, is_binary: bool) -> Any:
     return "accuracy"
 
 
-def suggest_hyperparameters(trial: Any, algo_id: str) -> dict[str, Any]:
+def suggest_hyperparameters(trial: Any, algo_id: str, max_neighbors: int = 19) -> dict[str, Any]:
     """Algorithm-specific safe Optuna hyperparameter search spaces."""
+    k_upper = max(3, min(19, int(max_neighbors)))
+    if k_upper % 2 == 0:
+        k_upper = max(3, k_upper - 1)
     if algo_id == "logistic_regression":
         return {"C": trial.suggest_float("C", 0.02, 25.0, log=True), "max_iter": 1000}
     if algo_id == "decision_tree_classifier":
@@ -79,7 +82,7 @@ def suggest_hyperparameters(trial: Any, algo_id: str) -> dict[str, Any]:
         }
     if algo_id == "knn_classifier":
         return {
-            "n_neighbors": trial.suggest_int("n_neighbors", 3, 19, step=2),
+            "n_neighbors": trial.suggest_int("n_neighbors", 3, k_upper, step=2),
             "weights": trial.suggest_categorical("weights", ["uniform", "distance"]),
         }
     if algo_id == "gradient_boosting_classifier":
@@ -158,8 +161,13 @@ def suggest_hyperparameters(trial: Any, algo_id: str) -> dict[str, Any]:
         }
     if algo_id == "knn_regressor":
         return {
-            "n_neighbors": trial.suggest_int("n_neighbors", 3, 19, step=2),
+            "n_neighbors": trial.suggest_int("n_neighbors", 3, k_upper, step=2),
             "weights": trial.suggest_categorical("weights", ["uniform", "distance"]),
+        }
+    if algo_id in {"nu_svc", "nu_svr"}:
+        return {
+            "nu": trial.suggest_float("nu", 0.08, 0.45),
+            "kernel": trial.suggest_categorical("kernel", ["rbf", "linear"]),
         }
     if algo_id == "gradient_boosting_regressor":
         return {
@@ -202,9 +210,10 @@ def tune_estimator_with_optuna(
 
     scoring = map_cv_scoring(task_type, primary_metric, is_binary)
     t0 = time.time()
+    n_fold_train = max(3, int(len(X_train) * 0.65))
 
     def objective(trial: Any) -> float:
-        params = suggest_hyperparameters(trial, algo_id)
+        params = suggest_hyperparameters(trial, algo_id, max_neighbors=n_fold_train - 1)
         if not params:
             return 0.0
         est, needs_scaling = build_estimator_fn(params)

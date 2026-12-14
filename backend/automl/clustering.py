@@ -180,6 +180,7 @@ def train_clustering_suite(
                 "permutationImportance": feat_drivers,
             }
 
+            transductive_algos = {"dbscan", "hdbscan", "optics", "hierarchical_clustering", "agglomerative_clustering", "spectral_clustering"}
             results.append(
                 {
                     "id": aid,
@@ -187,6 +188,7 @@ def train_clustering_suite(
                     "algorithmLabel": algo["name"],
                     "family": algo.get("category") or algo.get("family", "Clustering"),
                     "interpretable": bool(algo.get("interpretable", True)),
+                    "deployable": aid not in transductive_algos,
                     "primaryMetric": primary_metric,
                     "validationScore": round(primary_val, 4),
                     "testScore": round(primary_val, 4),

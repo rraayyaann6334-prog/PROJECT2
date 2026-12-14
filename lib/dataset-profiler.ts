@@ -347,6 +347,27 @@ export function validateFigureSupport(
       return { supported: true };
     }
 
+    case 'pie_chart':
+    case 'pie': {
+      if (groupingCols.length === 0) {
+        return {
+          supported: false,
+          reason: 'Pie chart requires a categorical or binary column.',
+        };
+      }
+      return { supported: true };
+    }
+
+    case 'actual_vs_predicted': {
+      if (numericalCols.length < 2) {
+        return {
+          supported: false,
+          reason: 'Actual vs Predicted plot requires at least 2 numerical columns or a trained regression model.',
+        };
+      }
+      return { supported: true };
+    }
+
     default:
       return { supported: true };
   }

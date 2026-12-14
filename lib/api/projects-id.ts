@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { deleteDatasetFile } from '@/lib/local-storage';
+import { cleanupAutoMlFiles } from '@/lib/automl-bridge';
 import { normalizeAuthorList, validateAuthors } from '@/lib/author-utils';
 
 export async function GET(
@@ -143,12 +144,27 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const datasets = await prisma.dataset.findMany({
-      where: { projectId: id },
-      select: { id: true },
-    });
+    const [datasets, jobs, artifacts] = await Promise.all([
+      prisma.dataset.findMany({
+        where: { projectId: id },
+        select: { id: true },
+      }),
+      prisma.autoMlJob.findMany({
+        where: { projectId: id },
+        select: { id: true },
+      }),
+      prisma.autoMlModelArtifact.findMany({
+        where: { projectId: id },
+        select: { artifactFilePath: true },
+      }),
+    ]);
 
-    // Clean up filesystem files
+    cleanupAutoMlFiles(
+      jobs.map((j) => j.id),
+      artifacts.map((a) => a.artifactFilePath || '').filter(Boolean)
+    );
+
+    // Clean up filesystem dataset files
     for (const d of datasets) {
       deleteDatasetFile(d.id);
     }

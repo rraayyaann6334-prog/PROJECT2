@@ -298,10 +298,18 @@ export default function DashboardPage() {
             <div className="text-neutral-400 text-[10px]">AI SERVICE PROVIDER</div>
             <div className="text-white font-semibold flex items-center gap-2">
               <Cpu className="w-3.5 h-3.5 text-neutral-300" />
-              {aiStatus?.online ? `Local Ollama (${aiStatus.models?.[0] || 'active'})` : 'Offline & Cloud Inference Ready'}
+              {aiStatus?.ollama?.online
+                ? `Local Ollama (${aiStatus.ollama.models?.[0] || aiStatus.ollama.defaultModel || 'active'})`
+                : aiStatus?.active?.configured
+                ? `${String(aiStatus.active.provider || aiStatus.primaryProvider).toUpperCase()} (${aiStatus.active.model})`
+                : 'Offline Scientific Engine'}
             </div>
             <div className="text-[10px] text-neutral-400">
-              {aiStatus?.online ? 'Streaming active' : 'Zero unverified calls'}
+              {aiStatus?.ollama?.online
+                ? 'Local Ollama streaming active'
+                : aiStatus?.active?.configured
+                ? `Cloud inference active (${aiStatus.active.maskedKey || 'configured'})`
+                : 'Zero unverified calls'}
             </div>
           </div>
 
@@ -352,7 +360,7 @@ export default function DashboardPage() {
                 Clinical Drug Trial &amp; Biomarker Response
               </h4>
               <p className="text-xs text-neutral-600 mt-2 leading-relaxed">
-                N = 80 cohort. Double-blind kinase inhibitor study evaluating CRP suppression, adverse events, and responder classification.
+                N = 30 cohort. Double-blind kinase inhibitor study evaluating CRP suppression, adverse events, and responder classification.
               </p>
             </div>
             <button
@@ -375,7 +383,7 @@ export default function DashboardPage() {
                 Cancer Oncogene Expression Profile
               </h4>
               <p className="text-xs text-neutral-600 mt-2 leading-relaxed">
-                N = 60 RNA-Seq profiles across histologic grades: TP53, EGFR, MYC, and Ki-67 proliferation index.
+                N = 20 RNA-Seq profiles across histologic grades: TP53, EGFR, MYC, and Ki-67 proliferation index.
               </p>
             </div>
             <button
@@ -398,7 +406,7 @@ export default function DashboardPage() {
                 Perovskite Solar Cell Photovoltaics
               </h4>
               <p className="text-xs text-neutral-600 mt-2 leading-relaxed">
-                N = 75 thin films. Power conversion efficiency, Voc, Jsc, and stability degradation analysis.
+                N = 12 thin films. Power conversion efficiency, Voc, Jsc, and stability degradation analysis.
               </p>
             </div>
             <button

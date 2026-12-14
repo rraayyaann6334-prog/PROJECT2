@@ -20,10 +20,78 @@ export function serializeSvgElement(svgEl: SVGSVGElement): string {
   return serializer.serializeToString(clone);
 }
 
-export function svgElementToPngDataUrl(
+export function composePlateSvgElement(
+  containerEl: HTMLElement | null,
+  cols = 2,
+  gap = 16
+): SVGSVGElement | null {
+  if (!containerEl || typeof document === 'undefined') return null;
+  const childSvgs = Array.from(containerEl.querySelectorAll('svg'));
+  if (childSvgs.length === 0) return null;
+
+  const panels = childSvgs.map((svg) => {
+    const vb = (svg.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
+    const w = (vb.length === 4 && vb[2] > 0 ? vb[2] : Number(svg.getAttribute('width')) || svg.clientWidth || 320);
+    const h = (vb.length === 4 && vb[3] > 0 ? vb[3] : Number(svg.getAttribute('height')) || svg.clientHeight || 260);
+    return { svg, w, h };
+  });
+
+  const numCols = Math.max(1, cols);
+  const numRows = Math.ceil(panels.length / numCols);
+  const colWidths = Array.from({ length: numCols }, (_, cIdx) => {
+    let maxW = 0;
+    for (let rIdx = 0; rIdx < numRows; rIdx++) {
+      const p = panels[rIdx * numCols + cIdx];
+      if (p) maxW = Math.max(maxW, p.w);
+    }
+    return maxW;
+  });
+  const rowHeights = Array.from({ length: numRows }, (_, rIdx) => {
+    let maxH = 0;
+    for (let cIdx = 0; cIdx < numCols; cIdx++) {
+      const p = panels[rIdx * numCols + cIdx];
+      if (p) maxH = Math.max(maxH, p.h);
+    }
+    return maxH;
+  });
+
+  const totalW = colWidths.reduce((a, b) => a + b, 0) + gap * (numCols + 1);
+  const totalH = rowHeights.reduce((a, b) => a + b, 0) + gap * (numRows + 1);
+
+  const ns = 'http://www.w3.org/2000/svg';
+  const composite = document.createElementNS(ns, 'svg');
+  composite.setAttribute('xmlns', ns);
+  composite.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+  composite.setAttribute('width', String(totalW));
+  composite.setAttribute('height', String(totalH));
+  composite.setAttribute('viewBox', `0 0 ${totalW} ${totalH}`);
+
+  const bg = document.createElementNS(ns, 'rect');
+  bg.setAttribute('width', String(totalW));
+  bg.setAttribute('height', String(totalH));
+  bg.setAttribute('fill', '#FFFFFF');
+  composite.appendChild(bg);
+
+  panels.forEach((p, idx) => {
+    const rIdx = Math.floor(idx / numCols);
+    const cIdx = idx % numCols;
+    const x = gap + colWidths.slice(0, cIdx).reduce((a, b) => a + b + gap, 0);
+    const y = gap + rowHeights.slice(0, rIdx).reduce((a, b) => a + b + gap, 0);
+    const g = document.createElementNS(ns, 'g');
+    g.setAttribute('transform', `translate(${x}, ${y})`);
+    Array.from(p.svg.childNodes).forEach((node) => {
+      g.appendChild(node.cloneNode(true));
+    });
+    composite.appendChild(g);
+  });
+
+  return composite;
+}
+
+export function svgElementToCanvasData(
   svgEl: SVGSVGElement,
   scale = 4
-): Promise<{ dataUrl: string; width: number; height: number; svgString: string }> {
+): Promise<{ canvas: HTMLCanvasElement; dataUrl: string; width: number; height: number; svgString: string }> {
   return new Promise((resolve, reject) => {
     const svgString = serializeSvgElement(svgEl);
     const vb = svgEl.getAttribute('viewBox') || '0 0 620 420';
@@ -55,7 +123,7 @@ export function svgElementToPngDataUrl(
         ctx.drawImage(img, 0, 0, canvasW, canvasH);
         const dataUrl = canvas.toDataURL('image/png');
         URL.revokeObjectURL(url);
-        resolve({ dataUrl, width: baseW, height: baseH, svgString });
+        resolve({ canvas, dataUrl, width: baseW, height: baseH, svgString });
       } catch (err) {
         URL.revokeObjectURL(url);
         reject(err);
@@ -67,4 +135,12 @@ export function svgElementToPngDataUrl(
     };
     img.src = url;
   });
+}
+
+export async function svgElementToPngDataUrl(
+  svgEl: SVGSVGElement,
+  scale = 4
+): Promise<{ dataUrl: string; width: number; height: number; svgString: string }> {
+  const { dataUrl, width, height, svgString } = await svgElementToCanvasData(svgEl, scale);
+  return { dataUrl, width, height, svgString };
 }

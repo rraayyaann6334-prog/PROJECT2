@@ -321,7 +321,7 @@ export function getCanonicalProjectSummary(project: any, targetDatasetId?: strin
     null;
 
   const dsId = primaryDataset?.id;
-  const scopedAnalyses = (project.analyses || []).filter((a: any) => !dsId || !a.datasetId || a.datasetId === dsId);
+  const scopedAnalyses = (project.analyses || []).filter((a: any) => !dsId || a.datasetId === dsId);
   const scopedModels = (project.mlModels || []).filter((m: any) => !dsId || m.datasetId === dsId);
 
   const topAnalysis = scopedAnalyses[0] || null;

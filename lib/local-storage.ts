@@ -1,6 +1,21 @@
 import fs from 'fs';
 import path from 'path';
+import readline from 'readline';
 import prisma from './db';
+
+const SAFE_DATASET_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export function resolveContainedDatasetPath(datasetId: string): string {
+  if (typeof datasetId !== 'string' || !SAFE_DATASET_ID_RE.test(datasetId)) {
+    throw new Error('Invalid dataset identifier');
+  }
+  const baseDir = path.resolve(DATASETS_DIR);
+  const resolved = path.resolve(baseDir, `${datasetId}.json`);
+  if (!resolved.startsWith(baseDir + path.sep)) {
+    throw new Error('Dataset path escapes storage directory');
+  }
+  return resolved;
+}
 
 export function getDataDir(): string {
   if (process.env.VERCEL === '1') {
@@ -50,7 +65,7 @@ function getDirSizeBytes(dirPath: string): number {
 
 export function saveDatasetFile(datasetId: string, rows: Record<string, any>[]): string {
   ensureDirectories();
-  const filePath = path.join(DATASETS_DIR, `${datasetId}.json`);
+  const filePath = resolveContainedDatasetPath(datasetId);
   const fd = fs.openSync(filePath, 'w');
   fs.writeSync(fd, '[\n');
   const len = rows.length;
@@ -63,28 +78,39 @@ export function saveDatasetFile(datasetId: string, rows: Record<string, any>[]):
   return filePath;
 }
 
-import readline from 'readline';
-
 // Safe streaming parser avoiding V8 string limit errors
-export function readDatasetFile(
+export function readDatasetFileWithMeta(
   datasetId: string,
   maxRows = 10000,
   maxCells = 500000
-): Record<string, any>[] {
-  const filePath = path.join(DATASETS_DIR, `${datasetId}.json`);
-  if (!fs.existsSync(filePath)) return [];
+): { rows: Record<string, any>[]; totalRows: number; truncated: boolean } {
+  let filePath: string;
+  try {
+    filePath = resolveContainedDatasetPath(datasetId);
+  } catch {
+    return { rows: [], totalRows: 0, truncated: false };
+  }
+  if (!fs.existsSync(filePath)) return { rows: [], totalRows: 0, truncated: false };
 
   try {
     const stat = fs.statSync(filePath);
-    // If file is small (< 15MB), standard JSON.parse is fast and safe
-    if (stat.size < 15 * 1024 * 1024) {
+    // If file is manageable (< 25MB), standard JSON.parse is fast and exact
+    if (stat.size < 25 * 1024 * 1024) {
       try {
         const content = fs.readFileSync(filePath, 'utf-8');
         const parsed = JSON.parse(content);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
+          if (parsed.length === 0) {
+            return { rows: [], totalRows: 0, truncated: false };
+          }
           const colCount = Math.max(1, Object.keys(parsed[0] || {}).length);
           const effectiveMax = Math.min(maxRows, Math.max(100, Math.floor(maxCells / colCount)));
-          return parsed.length > effectiveMax ? parsed.slice(0, effectiveMax) : parsed;
+          const truncated = parsed.length > effectiveMax;
+          return {
+            rows: truncated ? parsed.slice(0, effectiveMax) : parsed,
+            totalRows: parsed.length,
+            truncated,
+          };
         }
       } catch {}
     }
@@ -92,6 +118,7 @@ export function readDatasetFile(
 
   // Safe chunked parser with bounded buffer and strict string limits
   const rows: Record<string, any>[] = [];
+  let truncated = false;
   try {
     const fd = fs.openSync(filePath, 'r');
     const bufferSize = 64 * 1024;
@@ -100,9 +127,13 @@ export function readDatasetFile(
     let bytesRead = 0;
     let effectiveMaxRows = maxRows;
 
-    while ((bytesRead = fs.readSync(fd, buffer, 0, bufferSize, null)) > 0 && rows.length < effectiveMaxRows) {
+    while ((bytesRead = fs.readSync(fd, buffer, 0, bufferSize, null)) > 0) {
+      if (rows.length >= effectiveMaxRows) {
+        truncated = true;
+        break;
+      }
       // Guard against runaway string length in remainder
-      if (remainder.length > 1024 * 1024) {
+      if (remainder.length > 2 * 1024 * 1024) {
         remainder = '';
       }
       const chunk = remainder + buffer.toString('utf-8', 0, bytesRead);
@@ -115,13 +146,16 @@ export function readDatasetFile(
         const clean = trimmed.endsWith(',') ? trimmed.slice(0, -1) : trimmed;
         try {
           const parsedRow = JSON.parse(clean);
+          if (rows.length >= effectiveMaxRows) {
+            truncated = true;
+            break;
+          }
           rows.push(parsedRow);
           // Compute safe cell-bounded cap as soon as we know column width
           if (rows.length === 1) {
             const colCount = Math.max(1, Object.keys(parsedRow).length);
             effectiveMaxRows = Math.min(maxRows, Math.max(100, Math.floor(maxCells / colCount)));
           }
-          if (rows.length >= effectiveMaxRows) break;
         } catch {}
       }
     }
@@ -130,7 +164,15 @@ export function readDatasetFile(
     console.error('Error reading dataset chunked:', err);
   }
 
-  return rows;
+  return { rows, totalRows: rows.length, truncated };
+}
+
+export function readDatasetFile(
+  datasetId: string,
+  maxRows = 10000,
+  maxCells = 500000
+): Record<string, any>[] {
+  return readDatasetFileWithMeta(datasetId, maxRows, maxCells).rows;
 }
 
 export async function readDatasetRowsAsync(
@@ -141,9 +183,14 @@ export async function readDatasetRowsAsync(
     maxRows?: number;
     search?: string;
   }
-): Promise<{ rows: Record<string, any>[]; totalScanned: number }> {
-  const filePath = path.join(DATASETS_DIR, `${datasetId}.json`);
-  if (!fs.existsSync(filePath)) return { rows: [], totalScanned: 0 };
+): Promise<{ rows: Record<string, any>[]; totalScanned: number; matchingCount: number }> {
+  let filePath: string;
+  try {
+    filePath = resolveContainedDatasetPath(datasetId);
+  } catch {
+    return { rows: [], totalScanned: 0, matchingCount: 0 };
+  }
+  if (!fs.existsSync(filePath)) return { rows: [], totalScanned: 0, matchingCount: 0 };
 
   const offset = options?.offset ?? 0;
   const limit = options?.limit ?? 50;
@@ -197,11 +244,16 @@ export async function readDatasetRowsAsync(
     }
   }
 
-  return { rows, totalScanned };
+  return { rows, totalScanned, matchingCount };
 }
 
 export function deleteDatasetFile(datasetId: string) {
-  const filePath = path.join(DATASETS_DIR, `${datasetId}.json`);
+  let filePath: string;
+  try {
+    filePath = resolveContainedDatasetPath(datasetId);
+  } catch {
+    return;
+  }
   if (fs.existsSync(filePath)) {
     fs.unlinkSync(filePath);
   }

@@ -51,7 +51,14 @@ export async function POST(req: NextRequest) {
 
       filename = file.name;
       fileSizeBytes = file.size;
-      const ext = filename.split('.').pop()?.toLowerCase() || 'csv';
+      const ext = filename.split('.').pop()?.toLowerCase() || '';
+      const ALLOWED_EXTS = new Set(['csv', 'tsv', 'xlsx', 'xls']);
+      if (!ALLOWED_EXTS.has(ext)) {
+        return NextResponse.json(
+          { error: `Unsupported file format ".${ext || 'unknown'}". Please upload a .csv, .tsv, .xlsx, or .xls dataset.` },
+          { status: 400 }
+        );
+      }
       fileType = ext;
 
       if (fileSizeBytes > 150 * 1024 * 1024) {

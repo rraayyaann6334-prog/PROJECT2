@@ -3,6 +3,7 @@ import './globals.css';
 import AppNavbar from '@/components/layout/AppNavbar';
 import AppShell from '@/components/layout/AppShell';
 import VercelWorkspaceSync from '@/components/layout/VercelWorkspaceSync';
+import WorkspacePinGate from '@/components/layout/WorkspacePinGate';
 import { Suspense } from 'react';
 
 export const metadata: Metadata = {
@@ -33,7 +34,9 @@ export default function RootLayout({
           <AppNavbar />
         </Suspense>
         <Suspense fallback={<div className="p-8 text-center text-xs font-mono text-neutral-500">Loading workspace...</div>}>
-          <AppShell>{children}</AppShell>
+          <WorkspacePinGate>
+            <AppShell>{children}</AppShell>
+          </WorkspacePinGate>
         </Suspense>
       </body>
     </html>

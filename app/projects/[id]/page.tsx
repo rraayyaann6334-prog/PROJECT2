@@ -23,6 +23,8 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import AuthorManagerSection from '@/components/projects/AuthorManagerSection';
+import { useProjectContext } from '@/lib/project-context';
+import { JOURNAL_PRESETS } from '@/lib/journal-presets';
 import {
   AuthorInput,
   formatAuthorAffiliations,
@@ -33,8 +35,18 @@ import {
 export default function ProjectOverviewPage() {
   const params = useParams();
   const id = params?.id as string;
-  const [project, setProject] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const projectCtx = useProjectContext();
+  const [localProject, setLocalProject] = useState<any>(null);
+  const project = projectCtx?.project ?? localProject;
+  const setProject = projectCtx?.setProject ?? setLocalProject;
+  const [loading, setLoading] = useState(!projectCtx?.project);
+  const [editingProject, setEditingProject] = useState(false);
+  const [projTitleDraft, setProjTitleDraft] = useState('');
+  const [projFieldDraft, setProjFieldDraft] = useState('');
+  const [projJournalDraft, setProjJournalDraft] = useState('');
+  const [projDescDraft, setProjDescDraft] = useState('');
+  const [savingProject, setSavingProject] = useState(false);
+  const [projectSaveError, setProjectSaveError] = useState<string | null>(null);
   const [editingAuthors, setEditingAuthors] = useState(false);
   const [authorDraft, setAuthorDraft] = useState<AuthorInput[]>([]);
   const [showEmailDraft, setShowEmailDraft] = useState(true);
@@ -46,9 +58,10 @@ export default function ProjectOverviewPage() {
   const loadData = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`/api/projects/${id}`);
-      const data = await res.json();
-      if (!data.error) {
+      const data = projectCtx?.refreshProject
+        ? await projectCtx.refreshProject()
+        : await fetch(`/api/projects/${id}`).then((r) => r.json());
+      if (data && !data.error) {
         setProject(data);
         setAuthorDraft(normalizeAuthorList(data.authors || []));
         setShowEmailDraft(data.showAuthorEmail !== false);
@@ -61,8 +74,60 @@ export default function ProjectOverviewPage() {
   };
 
   useEffect(() => {
+    if (projectCtx?.project) {
+      setAuthorDraft(normalizeAuthorList(projectCtx.project.authors || []));
+      setShowEmailDraft(projectCtx.project.showAuthorEmail !== false);
+      setLoading(false);
+      return;
+    }
     if (id) loadData();
-  }, [id]);
+  }, [id, projectCtx?.project]);
+
+  const openEditProjectModal = () => {
+    if (!project) return;
+    setProjTitleDraft(project.title || '');
+    setProjFieldDraft(project.fieldOfStudy || '');
+    setProjJournalDraft(project.targetJournal || 'Nature Portfolio');
+    setProjDescDraft(project.description || '');
+    setProjectSaveError(null);
+    setEditingProject(true);
+  };
+
+  const handleSaveProjectDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!projTitleDraft.trim()) {
+      setProjectSaveError('Project title is required.');
+      return;
+    }
+    setSavingProject(true);
+    setProjectSaveError(null);
+    try {
+      const res = await fetch(`/api/projects/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: projTitleDraft.trim(),
+          fieldOfStudy: projFieldDraft.trim() || 'Quantitative Science',
+          targetJournal: projJournalDraft.trim() || 'Nature Portfolio',
+          description: projDescDraft.trim(),
+        }),
+      });
+      const updated = await res.json();
+      if (!res.ok) throw new Error(updated.error || 'Failed to update project details');
+      setProject((prev: any) => ({
+        ...prev,
+        title: updated.title,
+        fieldOfStudy: updated.fieldOfStudy,
+        targetJournal: updated.targetJournal,
+        description: updated.description,
+      }));
+      setEditingProject(false);
+    } catch (err: any) {
+      setProjectSaveError(err.message || 'Update failed');
+    } finally {
+      setSavingProject(false);
+    }
+  };
 
   const savedAuthors = normalizeAuthorList(project?.authors || []);
   const formattedSavedAuthors = formatAuthorAffiliations(savedAuthors, {
@@ -142,6 +207,14 @@ export default function ProjectOverviewPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={openEditProjectModal}
+              className="min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#0A0A0A] font-semibold text-xs border border-neutral-300 hover:border-[#0A0A0A] transition-colors whitespace-nowrap"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Edit Project</span>
+            </button>
             <Link
               href={`/projects/${id}/datasets`}
               className="min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#0A0A0A] font-semibold text-xs border border-neutral-300 hover:border-[#0A0A0A] transition-colors whitespace-nowrap"
@@ -173,6 +246,98 @@ export default function ProjectOverviewPage() {
           </p>
         )}
       </div>
+
+      {editingProject && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-white border border-neutral-200 rounded-2xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
+              <h2 className="text-base font-extrabold text-[#0A0A0A]">Edit Research Project Details</h2>
+              <button
+                type="button"
+                onClick={() => setEditingProject(false)}
+                className="text-xs font-mono text-neutral-500 hover:text-[#0A0A0A]"
+              >
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleSaveProjectDetails} className="space-y-3.5">
+              <div>
+                <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
+                  PROJECT TITLE *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={projTitleDraft}
+                  onChange={(e) => setProjTitleDraft(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
+                    FIELD OF STUDY
+                  </label>
+                  <input
+                    type="text"
+                    value={projFieldDraft}
+                    onChange={(e) => setProjFieldDraft(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
+                    TARGET JOURNAL FORMAT
+                  </label>
+                  <select
+                    value={projJournalDraft}
+                    onChange={(e) => setProjJournalDraft(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                  >
+                    {Object.values(JOURNAL_PRESETS).map((preset) => (
+                      <option key={preset.id} value={preset.name}>
+                        {preset.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
+                  DESCRIPTION / OBJECTIVES
+                </label>
+                <textarea
+                  rows={3}
+                  value={projDescDraft}
+                  onChange={(e) => setProjDescDraft(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                />
+              </div>
+              {projectSaveError && (
+                <div className="p-2.5 rounded-lg bg-neutral-100 border border-[#0A0A0A] text-xs font-mono text-[#0A0A0A]">
+                  {projectSaveError}
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingProject(false)}
+                  className="px-4 py-2 rounded-full bg-white text-xs font-semibold border border-neutral-300 hover:border-[#0A0A0A]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingProject}
+                  className="px-5 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 disabled:opacity-50"
+                >
+                  {savingProject ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Researcher & Author Information Section */}
       {editingAuthors ? (

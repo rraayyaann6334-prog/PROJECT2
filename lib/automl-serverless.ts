@@ -855,36 +855,71 @@ function runServerlessAssociationRules(
   return { ...res, mode, transactionCount: nTx };
 }
 
-function mapCatalogIdToMlEngine(id: string): MLAlgorithm {
+function mapCatalogIdToMlEngine(id: string, taskType?: string): MLAlgorithm {
   switch (id) {
     case 'logistic_regression':
+    case 'sgd_classifier':
       return 'logistic_regression';
     case 'decision_tree_classifier':
     case 'decision_tree_regressor':
       return 'decision_tree';
     case 'random_forest_classifier':
     case 'random_forest_regressor':
+    case 'extra_trees_classifier':
+    case 'extra_trees_regressor':
+    case 'gradient_boosting_classifier':
+    case 'gradient_boosting_regressor':
+    case 'hist_gradient_boosting_classifier':
+    case 'hist_gradient_boosting_regressor':
+    case 'bagging_classifier':
+    case 'bagging_regressor':
+    case 'adaboost_classifier':
+    case 'adaboost_regressor':
+    case 'voting_classifier':
+    case 'voting_regressor':
+    case 'stacking_classifier':
+    case 'stacking_regressor':
       return 'random_forest';
     case 'naive_bayes':
+    case 'multinomial_nb':
+    case 'bernoulli_nb':
+    case 'complement_nb':
+    case 'gaussian_process_classifier':
       return 'naive_bayes';
+    case 'knn_classifier':
+    case 'knn_regressor':
+    case 'radius_neighbors_classifier':
+    case 'radius_neighbors_regressor':
+      return 'knn';
+    case 'svm_classifier':
+    case 'linear_svc':
+    case 'nu_svc':
+    case 'svr_regressor':
+    case 'linear_svr':
+    case 'nu_svr':
+      return 'svm';
     case 'linear_regression':
       return 'linear_regression';
     case 'ridge_regression':
+    case 'lasso_regression':
+    case 'elastic_net':
+    case 'sgd_regressor':
       return 'ridge_regression';
     case 'kmeans':
       return 'kmeans';
     default:
-      return 'ridge_regression';
+      return taskType === 'classification' ? 'logistic_regression' : 'ridge_regression';
   }
 }
 
-/** Encodes numeric and low-cardinality categorical predictor columns cleanly for ml-engine. */
+/** Encodes numeric and low-cardinality categorical predictor columns cleanly; fits ONLY on reference trainRows. */
 function buildCleanFeatureFrame(
   rawRows: Record<string, any>[],
   profile: ReturnType<typeof profileDatasetServerless>,
   targetColumn: string | null,
   selectedFeatures: string[] | null,
-  handleDuplicates: boolean
+  handleDuplicates: boolean,
+  fitSourceRows?: Record<string, any>[]
 ) {
   let rows = rawRows;
   if (handleDuplicates) {
@@ -904,16 +939,17 @@ function buildCleanFeatureFrame(
           (c) => c !== targetColumn && !profile.identifierColumns.includes(c) && !profile.datetimeColumns.includes(c)
         );
 
+  const fitRows = fitSourceRows && fitSourceRows.length > 0 ? fitSourceRows : rows;
   const categoricalMappings: Record<string, Record<string, number>> = {};
   const medians: Record<string, number> = {};
 
   for (const col of candidateCols) {
     const isNumCol = profile.numericalColumns.includes(col);
     if (isNumCol) {
-      const vals = rows.map((r) => Number(r[col])).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+      const vals = fitRows.map((r) => Number(r[col])).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
       medians[col] = vals.length > 0 ? quantile(vals, 0.5) : 0;
     } else {
-      const uniq = Array.from(new Set(rows.map((r) => String(r[col] ?? '')).filter((s) => s !== ''))).sort();
+      const uniq = Array.from(new Set(fitRows.map((r) => String(r[col] ?? '')).filter((s) => s !== ''))).sort();
       const map: Record<string, number> = {};
       uniq.forEach((lbl, idx) => (map[lbl] = idx));
       categoricalMappings[col] = map;
@@ -921,25 +957,27 @@ function buildCleanFeatureFrame(
     }
   }
 
-  const cleanRows = rows
-    .filter((r) => !targetColumn || !isMissingVal(r[targetColumn]))
-    .map((r) => {
-      const out: Record<string, any> = {};
-      for (const col of candidateCols) {
-        const raw = r[col];
-        if (categoricalMappings[col]) {
-          out[col] = !isMissingVal(raw) ? (categoricalMappings[col][String(raw).trim()] ?? 0) : 0;
-        } else {
-          const num = Number(raw);
-          out[col] = Number.isFinite(num) ? num : medians[col];
+  const encodeRows = (input: Record<string, any>[]) =>
+    input
+      .filter((r) => !targetColumn || !isMissingVal(r[targetColumn]))
+      .map((r) => {
+        const out: Record<string, any> = {};
+        for (const col of candidateCols) {
+          const raw = r[col];
+          if (categoricalMappings[col]) {
+            out[col] = !isMissingVal(raw) ? (categoricalMappings[col][String(raw).trim()] ?? -1) : -1;
+          } else {
+            const num = Number(raw);
+            out[col] = Number.isFinite(num) ? num : medians[col];
+          }
         }
-      }
-      if (targetColumn) out[targetColumn] = r[targetColumn];
-      return out;
-    });
+        if (targetColumn) out[targetColumn] = r[targetColumn];
+        return out;
+      });
 
   return {
-    cleanRows,
+    cleanRows: encodeRows(rows),
+    encodeRows,
     features: candidateCols,
     categoricalMappings,
     medians,
@@ -1158,7 +1196,42 @@ function computePca2D(rows: Record<string, any>[], features: string[]) {
     y: roundTo(z.reduce((s, v, j) => s + v * pc2Vec[j], 0), 4),
   }));
 
-  return { points, explainedVariancePerComponent: ev, pc1: pc1Vec, pc2: pc2Vec };
+  // Compute real neighborhood trustworthiness (Venna-Kaski) on up to 150 sampled points
+  const kNN = Math.max(2, Math.min(5, Math.floor(n / 4)));
+  const strideT = Math.max(1, Math.floor(n / 150));
+  const subZ: number[][] = [];
+  const subP: { x: number; y: number }[] = [];
+  for (let i = 0; i < n; i += strideT) {
+    subZ.push(Z[i]);
+    subP.push(points[i]);
+  }
+  const m = subZ.length;
+  let trust = 0;
+  if (m > kNN + 2 && kNN >= 1) {
+    let penalty = 0;
+    for (let i = 0; i < m; i++) {
+      const origDists = subZ
+        .map((r, j) => ({ j, d: r.reduce((s, v, f) => s + Math.pow(v - subZ[i][f], 2), 0) }))
+        .filter((x) => x.j !== i)
+        .sort((a, b) => a.d - b.d);
+      const lowDists = subP
+        .map((p, j) => ({ j, d: Math.pow(p.x - subP[i].x, 2) + Math.pow(p.y - subP[i].y, 2) }))
+        .filter((x) => x.j !== i)
+        .sort((a, b) => a.d - b.d);
+      const origRank = new Map<number, number>();
+      origDists.forEach((x, r) => origRank.set(x.j, r + 1));
+      const origTop = new Set(origDists.slice(0, kNN).map((x) => x.j));
+      for (const item of lowDists.slice(0, kNN)) {
+        if (!origTop.has(item.j)) {
+          penalty += Math.max(0, (origRank.get(item.j) || kNN + 1) - kNN);
+        }
+      }
+    }
+    const norm = m * kNN * (2 * m - 3 * kNN - 1);
+    trust = norm > 0 ? Math.max(0, Math.min(1, 1 - (2 / norm) * penalty)) : 1;
+  }
+
+  return { points, explainedVariancePerComponent: ev, pc1: pc1Vec, pc2: pc2Vec, trustworthiness: roundTo(trust, 3) };
 }
 
 export function runServerlessAutoMlTraining(params: {
@@ -1201,14 +1274,44 @@ export function runServerlessAutoMlTraining(params: {
   const handleDuplicates = preprocessingOptions.handleDuplicates !== false;
   const kFolds = Math.min(5, Math.max(2, Number(preprocessingOptions.kFolds || 5)));
 
-  const { cleanRows, features, categoricalMappings, medians } = buildCleanFeatureFrame(
-    rows,
+  // Split supervised cohorts BEFORE fitting numeric medians or categorical mappings to eliminate leakage
+  const usableRawRows = (() => {
+    let base = rows;
+    if (handleDuplicates) {
+      const seen = new Set<string>();
+      base = rows.filter((r) => {
+        const k = JSON.stringify(r);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    }
+    if ((taskType === 'classification' || taskType === 'regression') && targetCol) {
+      return base.filter((r) => !isMissingVal(r[targetCol]));
+    }
+    return base;
+  })();
+
+  let fitRefRows = usableRawRows;
+  let preHoldoutRows: Record<string, any>[] = [];
+  if ((taskType === 'classification' || taskType === 'regression') && targetCol && usableRawRows.length >= 10) {
+    const rawSplit =
+      taskType === 'classification'
+        ? stratifiedTrainTestSplit(usableRawRows, (r) => r[targetCol], 0.25, 42)
+        : trainTestSplit(usableRawRows, 0.25, 42);
+    fitRefRows = rawSplit.train;
+    preHoldoutRows = rawSplit.test;
+  }
+
+  const { cleanRows, encodeRows, features, categoricalMappings, medians } = buildCleanFeatureFrame(
+    usableRawRows,
     profile,
     taskType === 'clustering' || taskType === 'dimensionality_reduction' || taskType === 'time_series' || taskType === 'association_rule_mining'
       ? null
       : targetCol,
     selectedFeatures,
-    handleDuplicates
+    false,
+    fitRefRows
   );
 
   if (cleanRows.length < 10 && taskType !== 'association_rule_mining') {
@@ -1237,16 +1340,13 @@ export function runServerlessAutoMlTraining(params: {
     if (!targetCol) throw new Error(`A valid target column is required for ${taskType}.`);
     if (features.length === 0) throw new Error('No numeric/categorical predictor columns remain after excluding target and IDs.');
 
-    const evalSplit =
-      taskType === 'classification'
-        ? stratifiedTrainTestSplit(cleanRows, (r) => r[targetCol], 0.25, 42)
-        : trainTestSplit(cleanRows, 0.25, 42);
-    const holdoutRows = evalSplit.test.length >= 6 ? evalSplit.test : cleanRows.slice(-Math.max(6, Math.floor(cleanRows.length * 0.25)));
+    const holdoutRows = preHoldoutRows.length >= 6 ? encodeRows(preHoldoutRows) : cleanRows.slice(-Math.max(6, Math.floor(cleanRows.length * 0.25)));
 
     for (const algoMeta of chosenAlgos) {
       const t0 = Date.now();
-      const mlAlgo = mapCatalogIdToMlEngine(algoMeta.id);
-      const trained = trainModel(cleanRows, taskType, mlAlgo, features, targetCol, { seed: 42, testRatio: 0.25 });
+      const mlAlgo = mapCatalogIdToMlEngine(algoMeta.id, taskType);
+      const hp = { ...(manualMap[algoMeta.id] || {}), seed: 42, testRatio: 0.25 };
+      const trained = trainModel(cleanRows, taskType, mlAlgo, features, targetCol, hp);
       const cv = crossValidateModel(
         cleanRows,
         taskType,
@@ -1254,7 +1354,8 @@ export function runServerlessAutoMlTraining(params: {
         features,
         targetCol,
         Math.min(effectiveKFolds, Math.max(2, Math.floor(cleanRows.length / 8))),
-        42
+        42,
+        primaryMetric
       );
 
       const featImp = computeHoldoutPermutationImportance(
@@ -1325,6 +1426,7 @@ export function runServerlessAutoMlTraining(params: {
         else if (primaryMetric === 'roc_auc') primaryVal = m.rocAuc ?? m.accuracy ?? 0;
         else if (primaryMetric === 'pr_auc') primaryVal = m.prAuc ?? m.f1Score ?? 0;
         else if (primaryMetric === 'balanced_accuracy') primaryVal = m.balancedAccuracy ?? m.accuracy ?? 0;
+        else if (primaryMetric === 'log_loss') primaryVal = m.logLoss ?? 0;
         else primaryVal = m.f1Score ?? m.accuracy ?? 0;
       } else {
         if (primaryMetric === 'rmse') primaryVal = m.rmse ?? 0;
@@ -1505,7 +1607,7 @@ export function runServerlessAutoMlTraining(params: {
       metrics: {
         explainedVariance: evSum,
         explainedVariancePerComponent: pca.explainedVariancePerComponent,
-        trustworthiness: roundTo(clamp01(0.72 + evSum * 0.25), 3),
+        trustworthiness: pca.trustworthiness,
       },
       featureImportance: features.map((f, j) => ({ feature: f, importance: roundTo(Math.abs(pca.pc1[j] || 0), 4) })),
       explainability: { method: 'PC1 Eigen-Loadings', narrative: `Top two orthogonal components explain ${(evSum * 100).toFixed(1)}% total standardized variance.` },
@@ -1859,6 +1961,18 @@ export function predictServerlessArtifact(
   const inputCols: string[] = serialized.inputColumns || artifact.features || [];
   const catMaps: Record<string, Record<string, number>> = serialized.categoricalMappings || {};
   const medians: Record<string, number> = serialized.medians || {};
+
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new Error('At least one input observation record is required for model prediction.');
+  }
+  const hasAnyFeatureValue = records.some(
+    (rec) => rec && typeof rec === 'object' && inputCols.some((c) => !isMissingVal(rec[c]))
+  );
+  if (inputCols.length > 0 && !hasAnyFeatureValue) {
+    throw new Error(
+      `Prediction payload does not match any expected model features (${inputCols.slice(0, 6).join(', ')}).`
+    );
+  }
 
   const predictions = records.map((rec, idx) => {
     const numericInputs: Record<string, number> = {};

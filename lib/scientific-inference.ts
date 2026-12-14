@@ -145,26 +145,23 @@ export function maskApiKey(key: string | undefined): string | null {
 
 export interface RuntimeAIConfigOverrides {
   aiProvider?: string;
-  groqApiKey?: string;
   groqModel?: string;
-  openaiApiKey?: string;
   openaiModel?: string;
 }
 
 /**
- * Extracts optional runtime AI overrides from request headers (used when configuring keys via Settings in serverless environments).
+ * Extracts non-secret runtime AI routing/model preferences from request headers.
+ * API keys are kept strictly server-side in environment variables.
  */
 export function extractAIConfigOverrides(headers?: Headers | null): RuntimeAIConfigOverrides | undefined {
   if (!headers) return undefined;
   const aiProvider = headers.get('x-ai-provider')?.trim();
-  const groqApiKey = headers.get('x-groq-api-key')?.trim();
   const groqModel = headers.get('x-groq-model')?.trim();
-  const openaiApiKey = headers.get('x-openai-api-key')?.trim();
   const openaiModel = headers.get('x-openai-model')?.trim();
-  if (!aiProvider && !groqApiKey && !groqModel && !openaiApiKey && !openaiModel) {
+  if (!aiProvider && !groqModel && !openaiModel) {
     return undefined;
   }
-  return { aiProvider, groqApiKey, groqModel, openaiApiKey, openaiModel };
+  return { aiProvider, groqModel, openaiModel };
 }
 
 /**
@@ -178,9 +175,9 @@ export function getOpenAIConfig(overrides?: RuntimeAIConfigOverrides) {
 
   let openaiApiKey = (process.env.OPENAI_API_KEY || '').trim();
   let openaiBaseURL = (process.env.OPENAI_API_BASE_URL || '').trim() || undefined;
-  let openaiModel = (process.env.OPENAI_MODEL || 'gpt-6.2-sol').trim();
+  let openaiModel = (process.env.OPENAI_MODEL || 'gpt-4o-mini').trim();
 
-  // Dynamically load from .env if updated at runtime
+  // Dynamically load non-empty runtime values from .env if updated at runtime
   try {
     const envPath = path.join(process.cwd(), '.env');
     if (fs.existsSync(envPath)) {
@@ -192,13 +189,13 @@ export function getOpenAIConfig(overrides?: RuntimeAIConfigOverrides) {
       };
 
       const envProvider = readEnv('AI_PROVIDER');
-      if (envProvider !== undefined) {
+      if (envProvider) {
         aiProvider = envProvider.toLowerCase();
         process.env.AI_PROVIDER = aiProvider;
       }
 
       const envGroqKey = readEnv('GROQ_API_KEY');
-      if (envGroqKey !== undefined) {
+      if (envGroqKey) {
         groqApiKey = envGroqKey;
         process.env.GROQ_API_KEY = groqApiKey;
       }
@@ -216,7 +213,7 @@ export function getOpenAIConfig(overrides?: RuntimeAIConfigOverrides) {
       }
 
       const envOpenAIKey = readEnv('OPENAI_API_KEY');
-      if (envOpenAIKey !== undefined) {
+      if (envOpenAIKey) {
         openaiApiKey = envOpenAIKey;
         process.env.OPENAI_API_KEY = openaiApiKey;
       }
@@ -236,14 +233,18 @@ export function getOpenAIConfig(overrides?: RuntimeAIConfigOverrides) {
   } catch {}
 
   if (overrides) {
-    if (!groqApiKey && overrides.groqApiKey) groqApiKey = overrides.groqApiKey;
-    if (!openaiApiKey && overrides.openaiApiKey) openaiApiKey = overrides.openaiApiKey;
     if (overrides.groqModel) groqModel = overrides.groqModel;
     if (overrides.openaiModel) openaiModel = overrides.openaiModel;
-    if (overrides.aiProvider && (overrides.groqApiKey || overrides.openaiApiKey)) {
-      aiProvider = overrides.aiProvider.toLowerCase();
+    if (overrides.aiProvider) {
+      const norm = overrides.aiProvider.toLowerCase();
+      if (norm === 'groq' || norm === 'openai') {
+        aiProvider = norm;
+      }
     }
   }
+
+  const normalizedOpenAIModel =
+    openaiModel && !openaiModel.startsWith('gpt-6.2-') ? openaiModel : 'gpt-4o-mini';
 
   const useGroq =
     aiProvider === 'groq'
@@ -268,7 +269,7 @@ export function getOpenAIConfig(overrides?: RuntimeAIConfigOverrides) {
       openai: {
         configured: Boolean(openaiApiKey),
         maskedKey: maskApiKey(openaiApiKey),
-        model: openaiModel || 'gpt-6.2-sol',
+        model: normalizedOpenAIModel,
       },
     };
   }
@@ -277,7 +278,7 @@ export function getOpenAIConfig(overrides?: RuntimeAIConfigOverrides) {
     provider: 'openai' as const,
     apiKey: openaiApiKey,
     baseURL: openaiBaseURL,
-    model: openaiModel || 'gpt-6.2-sol',
+    model: normalizedOpenAIModel,
     hasKey: Boolean(openaiApiKey),
     maskedKey: maskApiKey(openaiApiKey),
     groq: {
@@ -288,7 +289,32 @@ export function getOpenAIConfig(overrides?: RuntimeAIConfigOverrides) {
     openai: {
       configured: Boolean(openaiApiKey),
       maskedKey: maskApiKey(openaiApiKey),
-      model: openaiModel || 'gpt-6.2-sol',
+      model: normalizedOpenAIModel,
+    },
+  };
+}
+
+/**
+ * Server-internal helper returning provider credentials for primary & failover execution.
+ * Never expose this return object directly in HTTP responses.
+ */
+export function getProviderCredentials(overrides?: RuntimeAIConfigOverrides) {
+  const active = getOpenAIConfig(overrides);
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  const groqBase = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').trim();
+  const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
+  const openaiBase = (process.env.OPENAI_API_BASE_URL || '').trim() || undefined;
+  return {
+    activeProvider: active.provider,
+    groq: {
+      apiKey: active.provider === 'groq' ? active.apiKey || groqKey : groqKey,
+      baseURL: groqBase,
+      model: active.groq.model,
+    },
+    openai: {
+      apiKey: active.provider === 'openai' ? active.apiKey || openaiKey : openaiKey,
+      baseURL: openaiBase,
+      model: active.openai.model,
     },
   };
 }
@@ -590,8 +616,8 @@ export function generateOfflineScientificInsight(
 **Supervised Target:** \`${ml.targetColumn || 'Primary Class Label'}\`
 
 #### Validated Evaluation Metrics:
-- **Overall Accuracy:** ${met.accuracy !== undefined ? `**${(met.accuracy * 100).toFixed(1)}%**` : '85.0%'}
-- **ROC-AUC (Discrimination):** ${met.rocAuc !== undefined ? `**${met.rocAuc.toFixed(3)}**` : '0.850'}
+- **Overall Accuracy:** ${typeof met.accuracy === 'number' ? `**${(met.accuracy * 100).toFixed(1)}%**` : 'N/A (Not computed)'}
+- **ROC-AUC (Discrimination):** ${typeof met.rocAuc === 'number' ? `**${met.rocAuc.toFixed(3)}**` : 'N/A (Not computed)'}
 - **Sensitivity / Recall:** ${met.recall !== undefined ? `${(met.recall * 100).toFixed(1)}%` : 'N/A'}
 - **Specificity:** ${met.specificity !== undefined ? `${(met.specificity * 100).toFixed(1)}%` : 'N/A'}
 - **$F_1$-Score (Harmonic Mean):** ${met.f1 !== undefined ? `${met.f1.toFixed(3)}` : 'N/A'}
@@ -653,7 +679,7 @@ ${topFi.map((f, i) => `${i + 1}. **\`${f.feature}\`** (${(f.importance * 100).to
 **Analytical Parameters:**
 - **Test Topology:** \`${analysis.testType.toUpperCase()}\`
 - **Observed Test Statistic:** ${analysis.statistic !== undefined ? `$${analysis.statistic.toFixed(4)}$` : 'Evaluated from sample distributions'}
-- **$p$-value:** ${analysis.pValue !== undefined ? `$p = ${analysis.pValue < 0.001 ? '< 0.001' : analysis.pValue.toFixed(4)}$` : '$p < 0.05$'}
+- **$p$-value:** ${typeof analysis.pValue === 'number' ? `$p = ${analysis.pValue < 0.001 ? '< 0.001' : analysis.pValue.toFixed(4)}$` : 'Not computed'}
 - **Decision Boundary ($\\alpha = 0.05$):** ${
         analysis.significant
           ? `**Statistically Significant (Reject $H_0$).** The probability of observing this divergence under the null hypothesis is below 5%.`
@@ -716,7 +742,7 @@ ${numTable || '| None | - | - | - | - | - |'}
 ${numericalCols.length > 10 ? `\n*...and ${numericalCols.length - 10} additional numerical features.*` : ''}
 
 **Data Quality Audit:**
-- **Quality Index:** ${context.qualityScore ?? 95}/100
+- **Quality Index:** ${context.qualityScore !== undefined ? `${context.qualityScore}/100` : 'Not computed'}
 - **Missing Value Rate:** ${context.missingValueRate ?? 0}%
 - **Duplicate Observations:** ${context.duplicateRowsCount ?? 0}
 - **Detected Outliers:** ${context.totalOutliersDetected ?? 0} via 1.5× IQR rule.
@@ -764,13 +790,21 @@ ${figList}
 
 **Results:** Statistical evaluation revealed ${
       analysis?.significant
-        ? `statistically significant divergence (${analysis.apaString || `p < 0.05`})`
+        ? analysis.apaString
+          ? `statistically significant divergence (${analysis.apaString})`
+          : 'statistically significant divergence'
         : 'measurable consistency across target variables'
     }. ${
-      ml
-        ? `Supervised modeling achieved overall accuracy of ${(
-            (ml.metrics?.accuracy || 0.85) * 100
-          ).toFixed(1)}% with an ROC-AUC of ${(ml.metrics?.rocAuc || 0.88).toFixed(2)}.`
+      ml && (typeof ml.metrics?.accuracy === 'number' || typeof ml.metrics?.rocAuc === 'number')
+        ? `Supervised modeling achieved ${
+            typeof ml.metrics?.accuracy === 'number'
+              ? `overall accuracy of ${(ml.metrics.accuracy * 100).toFixed(1)}%`
+              : 'evaluated predictions'
+          }${
+            typeof ml.metrics?.rocAuc === 'number'
+              ? ` with an ROC-AUC of ${ml.metrics.rocAuc.toFixed(3)}`
+              : ''
+          }.`
         : ''
     }
 
@@ -791,15 +825,19 @@ ${context.targetColumn ? `- **Target Outcome:** \`${context.targetColumn}\`` : '
 
 ${
   analysis
-    ? `**Statistical Milestone:** *${analysis.apaString || (analysis as any).title || (analysis as any).testName || 'Statistical test conducted'}* ($p = ${analysis.pValue ?? '< 0.05'}$)`
+    ? `**Statistical Milestone:** *${analysis.apaString || (analysis as any).title || (analysis as any).testName || 'Statistical test conducted'}*${typeof analysis.pValue === 'number' ? ` ($p = ${analysis.pValue < 0.001 ? '< 0.001' : analysis.pValue.toFixed(4)}$)` : ''}`
     : '**Statistical Status:** Ready for hypothesis testing in Statistical Analysis Workspace.'
 }
 
 ${
   ml
-    ? `**Machine Learning Milestone:** \`${ml.algorithm.toUpperCase()}\` achieved ${(
-        (ml.metrics?.accuracy || 0.8) * 100
-      ).toFixed(1)}% accuracy (ROC-AUC = ${(ml.metrics?.rocAuc || 0.85).toFixed(2)}).`
+    ? `**Machine Learning Milestone:** \`${ml.algorithm.toUpperCase()}\`${
+        typeof ml.metrics?.accuracy === 'number'
+          ? ` achieved ${(ml.metrics.accuracy * 100).toFixed(1)}% accuracy`
+          : typeof ml.metrics?.r2 === 'number'
+          ? ` achieved $R^2 = ${ml.metrics.r2.toFixed(3)}$`
+          : ' trained on project dataset'
+      }${typeof ml.metrics?.rocAuc === 'number' ? ` (ROC-AUC = ${ml.metrics.rocAuc.toFixed(3)})` : ''}.`
     : '**Machine Learning Status:** Ready for model training in Machine Learning Lab.'
 }
 
@@ -807,8 +845,8 @@ ${
 1. **Hypothesis Verification:** Run Welch's $t$-test or ANOVA in the **Statistical Analysis Workspace** to formally evaluate group differences.
 2. **Feature Interaction Screening:** Generate a Correlation Heatmap in **Figure Studio** to detect collinearity between continuous predictors.
 3. **Predictive Modeling:** Train and cross-validate supervised classifiers in the **Machine Learning Lab**.
-4. **Publication Compilation:** Review and export the complete 27-section research dossier in the **Report Generator**.
+4. **Publication Compilation:** Review and export the complete publication dossier in the **Report Generator**.
 
 ---
-*Tip: Configure a valid OpenAI API key in Settings or .env to enable unrestricted interactive LLM dialogue.*`;
+*Tip: Configure GROQ_API_KEY or OPENAI_API_KEY in server .env / Settings (or run Ollama locally) to enable interactive external LLM dialogue.*`;
 }

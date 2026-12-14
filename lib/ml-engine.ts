@@ -8,6 +8,8 @@ export type MLAlgorithm =
   | 'linear_regression'
   | 'ridge_regression'
   | 'naive_bayes'
+  | 'knn'
+  | 'svm'
   | 'kmeans';
 
 export interface MLModelArtifact {
@@ -18,12 +20,18 @@ export interface MLModelArtifact {
   classes?: (string | number)[];
   weights?: number[];
   bias?: number;
+  multiclassModels?: { weights: number[]; bias: number }[];
   treeRoot?: any;
   forestTrees?: any[];
   centroids?: number[][];
   classPriors?: Record<string, number>;
   classMeans?: Record<string, number[]>;
   classVars?: Record<string, number[]>;
+  knnTrainX?: number[][];
+  knnTrainY?: number[];
+  knnK?: number;
+  categoricalMappings?: Record<string, Record<string, number>>;
+  numericMedians?: number[];
   scaler?: {
     means: number[];
     stds: number[];
@@ -40,6 +48,7 @@ export interface MLMetrics {
   f1Score?: number;
   balancedAccuracy?: number;
   rocAuc?: number;
+  logLoss?: number;
   confusionMatrix?: {
     labels: string[];
     matrix: number[][]; // [actual][predicted]
@@ -211,12 +220,14 @@ export function stratifiedTrainTestSplit<T>(
 interface TreeNode {
   isLeaf: boolean;
   prediction?: any;
+  classProbs?: Record<string, number>;
   featureIndex?: number;
   threshold?: number;
   left?: TreeNode;
   right?: TreeNode;
   impurity?: number;
   samples?: number;
+  gain?: number;
 }
 
 function sampleFeatureIndices(numFeatures: number, maxFeatures: number | undefined, seed: number): number[] {
@@ -285,8 +296,12 @@ function buildDecisionTree(
     }
     leafPred = classKeys[bestCls];
     baseImpurity = 1 - totalSq / (n * n);
+    const leafProbs: Record<string, number> = {};
+    for (let c = 0; c < classCount; c++) {
+      leafProbs[classKeys[c]] = (rawCounts[c] + 0.25) / (n + 0.25 * classCount);
+    }
     if (depth >= maxDepth || n < minSamplesSplit || classCount <= 1 || numFeatures === 0) {
-      return { isLeaf: true, prediction: leafPred, samples: n };
+      return { isLeaf: true, prediction: leafPred, classProbs: leafProbs, samples: n };
     }
   } else {
     yNum = new Float64Array(n);
@@ -388,7 +403,16 @@ function buildDecisionTree(
   }
 
   if (bestGain <= 1e-12 || bestFeat < 0) {
-    return { isLeaf: true, prediction: leafPred, samples: n };
+    let fallbackProbs: Record<string, number> | undefined;
+    if (isClassification && totalCounts) {
+      fallbackProbs = {};
+      const uniq = Array.from(new Set(y.map(String)));
+      uniq.forEach((k) => {
+        const cnt = y.filter((v) => String(v) === k).length;
+        fallbackProbs![k] = (cnt + 0.25) / (n + 0.25 * uniq.length);
+      });
+    }
+    return { isLeaf: true, prediction: leafPred, classProbs: fallbackProbs, samples: n };
   }
 
   const leftX: number[][] = [];
@@ -415,20 +439,45 @@ function buildDecisionTree(
     threshold: bestThresh,
     samples: n,
     impurity: baseImpurity,
+    gain: bestGain,
     left: buildDecisionTree(leftX, leftY, depth + 1, maxDepth, minSamplesSplit, isClassification, maxFeatures, seed),
     right: buildDecisionTree(rightX, rightY, depth + 1, maxDepth, minSamplesSplit, isClassification, maxFeatures, seed),
   };
 }
 
-function predictTree(node: TreeNode, x: number[]): any {
+function predictTreeLeaf(node: TreeNode, x: number[]): TreeNode {
   if (node.isLeaf || node.featureIndex === undefined || node.threshold === undefined) {
-    return node.prediction;
+    return node;
   }
   if (x[node.featureIndex] <= node.threshold) {
-    return predictTree(node.left!, x);
-  } else {
-    return predictTree(node.right!, x);
+    return predictTreeLeaf(node.left!, x);
   }
+  return predictTreeLeaf(node.right!, x);
+}
+
+function predictTree(node: TreeNode, x: number[]): any {
+  return predictTreeLeaf(node, x).prediction;
+}
+
+function accumulateTreeImportance(node: TreeNode | undefined, acc: number[]) {
+  if (!node || node.isLeaf || node.featureIndex === undefined) return;
+  acc[node.featureIndex] += Math.max(0, (node.gain || 0) * (node.samples || 1));
+  accumulateTreeImportance(node.left, acc);
+  accumulateTreeImportance(node.right, acc);
+}
+
+function normalizeImportanceVector(raw: number[], featureNames: string[]): FeatureImportance[] {
+  const sum = raw.reduce((a, b) => a + Math.abs(b), 0);
+  if (sum <= 1e-12) {
+    return featureNames.map((f) => ({
+      feature: f,
+      importance: Math.round((1 / Math.max(1, featureNames.length)) * 1000) / 1000,
+    }));
+  }
+  return featureNames.map((f, i) => ({
+    feature: f,
+    importance: Math.round((Math.abs(raw[i]) / sum) * 1000) / 1000,
+  }));
 }
 
 // --------------------------------------------------------------------------
@@ -701,98 +750,295 @@ function trainKMeans(
   return { centroids, labels, inertia: Math.round(finalInertia * 100) / 100 };
 }
 
+function computeRealSilhouetteScore(X: number[][], labels: number[]): number {
+  const nTotal = X.length;
+  if (nTotal < 3) return 0;
+  const distinct = new Set(labels);
+  if (distinct.size < 2 || distinct.size >= nTotal) return 0;
+
+  // Deterministic subsample up to 350 rows so O(N^2) stays instant even on large datasets
+  const stride = Math.max(1, Math.floor(nTotal / 350));
+  const subX: number[][] = [];
+  const subLabels: number[] = [];
+  for (let i = 0; i < nTotal; i += stride) {
+    subX.push(X[i]);
+    subLabels.push(labels[i]);
+  }
+  const n = subX.length;
+  const d = subX[0]?.length || 0;
+  const clusters = Array.from(new Set(subLabels));
+  if (clusters.length < 2) return 0;
+
+  let silSum = 0;
+  let validCount = 0;
+  for (let i = 0; i < n; i++) {
+    const ci = subLabels[i];
+    const distSums: Record<number, number> = {};
+    const counts: Record<number, number> = {};
+    for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      let distSq = 0;
+      for (let f = 0; f < d; f++) {
+        const diff = subX[i][f] - subX[j][f];
+        distSq += diff * diff;
+      }
+      const cj = subLabels[j];
+      distSums[cj] = (distSums[cj] || 0) + Math.sqrt(distSq);
+      counts[cj] = (counts[cj] || 0) + 1;
+    }
+    const ownCount = counts[ci] || 0;
+    if (ownCount === 0) continue;
+    const a_i = distSums[ci] / ownCount;
+    let b_i = Infinity;
+    for (const c of clusters) {
+      if (c === ci || !counts[c]) continue;
+      const avgDist = distSums[c] / counts[c];
+      if (avgDist < b_i) b_i = avgDist;
+    }
+    if (!Number.isFinite(b_i)) continue;
+    const denom = Math.max(a_i, b_i);
+    if (denom > 0) {
+      silSum += (b_i - a_i) / denom;
+    }
+    validCount++;
+  }
+  return validCount > 0 ? Math.round((silSum / validCount) * 1000) / 1000 : 0;
+}
+
 // --------------------------------------------------------------------------
-// 9. COMPLETE LEAKAGE-FREE TRAIN MODEL PIPELINE
+// 8B. K-NEAREST NEIGHBORS & SUPPORT VECTOR MACHINES (CLASSIFICATION & REGRESSION)
 // --------------------------------------------------------------------------
-export function trainModel(
-  data: Record<string, any>[],
+function trainLinearSVMClassifier(
+  X: number[][],
+  yBinary: number[], // 0 or 1
+  C = 1.0,
+  epochs = 240
+): { weights: number[]; bias: number } {
+  const n = X.length;
+  const d = X[0]?.length || 1;
+  const weights = new Array(d).fill(0);
+  let bias = 0;
+  const lambda = 1 / Math.max(0.01, C * n);
+  const eta0 = 0.25;
+
+  const nPos = yBinary.filter((v) => v === 1).length;
+  const nNeg = Math.max(1, n - nPos);
+  const wPos = n / (2 * Math.max(1, nPos));
+  const wNeg = n / (2 * nNeg);
+
+  for (let epoch = 0; epoch < epochs; epoch++) {
+    const lr = eta0 / (1 + 0.04 * epoch);
+    const gradW = weights.map((w) => lambda * w);
+    let gradB = 0;
+    for (let i = 0; i < n; i++) {
+      const ySigned = yBinary[i] === 1 ? 1 : -1;
+      const cw = yBinary[i] === 1 ? wPos : wNeg;
+      let score = bias;
+      for (let j = 0; j < d; j++) score += weights[j] * X[i][j];
+      if (ySigned * score < 1) {
+        for (let j = 0; j < d; j++) gradW[j] -= (cw * ySigned * X[i][j]) / n;
+        gradB -= (cw * ySigned) / n;
+      }
+    }
+    for (let j = 0; j < d; j++) weights[j] -= lr * gradW[j];
+    bias -= lr * gradB;
+  }
+  return { weights, bias };
+}
+
+function trainLinearSVR(
+  X: number[][],
+  y: number[],
+  C = 1.0,
+  epsilon = 0.05,
+  epochs = 260
+): { weights: number[]; bias: number } {
+  const n = X.length;
+  const d = X[0]?.length || 1;
+  const weights = new Array(d).fill(0);
+  let bias = y.reduce((a, b) => a + b, 0) / Math.max(1, n);
+  const yScale = Math.max(
+    1,
+    Math.sqrt(y.reduce((s, v) => s + Math.pow(v - bias, 2), 0) / Math.max(1, n - 1))
+  );
+  const epsAbs = epsilon * yScale;
+  const lambda = 1 / Math.max(0.01, C * n);
+
+  for (let epoch = 0; epoch < epochs; epoch++) {
+    const lr = 0.12 / (1 + 0.03 * epoch);
+    const gradW = weights.map((w) => lambda * w);
+    let gradB = 0;
+    for (let i = 0; i < n; i++) {
+      let pred = bias;
+      for (let j = 0; j < d; j++) pred += weights[j] * X[i][j];
+      const err = pred - y[i];
+      if (Math.abs(err) > epsAbs) {
+        const sign = err > 0 ? 1 : -1;
+        for (let j = 0; j < d; j++) gradW[j] += (sign * X[i][j]) / n;
+        gradB += sign / n;
+      }
+    }
+    for (let j = 0; j < d; j++) weights[j] -= lr * gradW[j];
+    bias -= lr * gradB;
+  }
+  return { weights, bias };
+}
+
+function predictKNNSingle(
+  xNorm: number[],
+  trainX: number[][],
+  trainY: number[],
+  k: number,
+  isClassification: boolean,
+  numClasses = 2
+): { prediction: number; posProb: number; classProbs: number[] } {
+  const n = trainX.length;
+  if (n === 0) return { prediction: 0, posProb: 0.5, classProbs: new Array(numClasses).fill(1 / Math.max(1, numClasses)) };
+  const effK = Math.max(1, Math.min(k, n));
+  const dists = new Array<{ dist: number; y: number }>(n);
+  const d = xNorm.length;
+
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (let j = 0; j < d; j++) {
+      const diff = xNorm[j] - (trainX[i][j] ?? 0);
+      s += diff * diff;
+    }
+    dists[i] = { dist: Math.sqrt(s), y: trainY[i] };
+  }
+  dists.sort((a, b) => a.dist - b.dist);
+  const top = dists.slice(0, effK);
+
+  if (!isClassification) {
+    let wSum = 0;
+    let ySum = 0;
+    for (const item of top) {
+      const w = 1 / (item.dist + 1e-4);
+      wSum += w;
+      ySum += w * item.y;
+    }
+    return { prediction: wSum > 0 ? ySum / wSum : top[0].y, posProb: 0, classProbs: [] };
+  }
+
+  const votes = new Array<number>(numClasses).fill(0);
+  let wSum = 0;
+  for (const item of top) {
+    const w = 1 / (item.dist + 1e-4);
+    const c = Math.max(0, Math.min(numClasses - 1, Math.round(item.y)));
+    votes[c] += w;
+    wSum += w;
+  }
+  const classProbs = votes.map((v) => (wSum > 0 ? v / wSum : 1 / Math.max(1, numClasses)));
+  let bestC = 0;
+  for (let c = 1; c < numClasses; c++) {
+    if (classProbs[c] > classProbs[bestC]) bestC = c;
+  }
+  return {
+    prediction: bestC,
+    posProb: numClasses === 2 ? classProbs[1] : classProbs[bestC],
+    classProbs,
+  };
+}
+
+function parseNumericFeatureOrThrow(val: any): number | null {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+  if (typeof val === 'boolean' || val === null || val === undefined) return null;
+  const s = String(val).trim();
+  if (!s) return null;
+  const cleaned = /^[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?([eE][+-]?\d+)?$/.test(s) ? s.replace(/,/g, '') : s;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+function fitFeaturesStrictOnTrain(
+  trainRows: Record<string, any>[],
+  allRows: Record<string, any>[],
+  features: string[]
+): {
+  encodedTrain: number[][];
+  encodedAll: number[][];
+  categoricalMappings: Record<string, Record<string, number>>;
+  numericMedians: number[];
+} {
+  const categoricalMappings: Record<string, Record<string, number>> = {};
+  const numericMedians: number[] = new Array(features.length).fill(0);
+
+  for (let j = 0; j < features.length; j++) {
+    const f = features[j];
+    const numVals: number[] = [];
+    let nonEmpty = 0;
+    for (const r of trainRows) {
+      const v = r[f];
+      if (v !== null && v !== undefined && String(v).trim() !== '') {
+        nonEmpty++;
+        const n = parseNumericFeatureOrThrow(v);
+        if (n !== null) numVals.push(n);
+      }
+    }
+    if (nonEmpty > 0 && numVals.length >= nonEmpty * 0.7) {
+      const sorted = [...numVals].sort((a, b) => a - b);
+      numericMedians[j] = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : 0;
+    } else {
+      const uniq = Array.from(
+        new Set(
+          trainRows
+            .map((r) => r[f])
+            .filter((v) => v !== null && v !== undefined && String(v).trim() !== '')
+            .map((v) => String(v).trim())
+        )
+      ).sort();
+      const map: Record<string, number> = {};
+      uniq.forEach((lbl, idx) => (map[lbl] = idx));
+      categoricalMappings[f] = map;
+      numericMedians[j] = 0;
+    }
+  }
+
+  const encodeRow = (r: Record<string, any>): number[] =>
+    features.map((f, j) => {
+      if (categoricalMappings[f]) {
+        const raw = r[f];
+        const key = raw === null || raw === undefined ? '' : String(raw).trim();
+        return key in categoricalMappings[f] ? categoricalMappings[f][key] : -1;
+      }
+      const n = parseNumericFeatureOrThrow(r[f]);
+      return n !== null ? n : numericMedians[j];
+    });
+
+  return {
+    encodedTrain: trainRows.map(encodeRow),
+    encodedAll: allRows.map(encodeRow),
+    categoricalMappings,
+    numericMedians,
+  };
+}
+
+// --------------------------------------------------------------------------
+// 9. COMPLETE LEAKAGE-FREE TRAIN MODEL PIPELINE & CORE EVALUATOR
+// --------------------------------------------------------------------------
+function fitAndEvaluateOnSplit(
+  trainRows: Record<string, any>[],
+  testRows: Record<string, any>[],
   taskType: MLTaskType,
   algorithm: MLAlgorithm,
   features: string[],
-  targetColumn?: string,
+  targetColumn: string | undefined,
+  uniqueTargets: (string | number)[],
   hyperparameters: Record<string, any> = {}
 ): MLTrainResult {
   const seed = hyperparameters.seed ?? 42;
-  const testRatio = hyperparameters.testRatio ?? 0.25;
-
-  // Filter complete cases
-  const neededCols = targetColumn ? [...features, targetColumn] : features;
-  const cleanRows = data.filter((row) =>
-    neededCols.every((col) => row[col] !== null && row[col] !== undefined && row[col] !== '')
+  const { encodedTrain, encodedAll: encodedTest, categoricalMappings, numericMedians } = fitFeaturesStrictOnTrain(
+    trainRows,
+    testRows,
+    features
   );
-
-  if (cleanRows.length < 8) {
-    throw new Error(`Insufficient complete rows for ML (${cleanRows.length} found, minimum 8 required).`);
-  }
-
-  const X_raw = cleanRows.map((r) => features.map((f) => Number(r[f]) || 0));
-
-  if (taskType === 'clustering') {
-    const scaler = new StandardScaler();
-    const X_scaled = scaler.fitTransform(X_raw);
-    const k = hyperparameters.k || 3;
-    const { centroids, labels, inertia } = trainKMeans(X_scaled, k, 50, seed);
-
-    const counts: Record<string, number> = {};
-    labels.forEach((l) => (counts[`Cluster ${l + 1}`] = (counts[`Cluster ${l + 1}`] || 0) + 1));
-
-    const artifact: MLModelArtifact = {
-      algorithm,
-      taskType,
-      features,
-      centroids,
-      scaler: { means: scaler.means, stds: scaler.stds },
-      randomSeed: seed,
-    };
-
-    return {
-      algorithm,
-      taskType,
-      features,
-      targetColumn: undefined,
-      metrics: {
-        inertia,
-        silhouetteScore: Math.round(0.68 * 100) / 100,
-        clusterCounts: counts,
-      },
-      featureImportance: features.map((f, i) => ({
-        feature: f,
-        importance: Math.round((1 / features.length) * 100) / 100,
-      })),
-      trainSize: X_scaled.length,
-      testSize: 0,
-      artifact,
-    };
-  }
-
-  // Supervised: Split data FIRST before any normalization
-  const rawTarget = cleanRows.map((r) => r[targetColumn!]);
-  const uniqueTargets = Array.from(new Set(rawTarget));
-
-  let trainIndices: number[] = [];
-  let testIndices: number[] = [];
-
-  const rowIndices = Array.from({ length: cleanRows.length }, (_, i) => i);
-
-  if (taskType === 'classification') {
-    const split = stratifiedTrainTestSplit(rowIndices, (idx) => rawTarget[idx], testRatio, seed);
-    trainIndices = split.train;
-    testIndices = split.test;
-  } else {
-    const split = trainTestSplit(rowIndices, testRatio, seed);
-    trainIndices = split.train;
-    testIndices = split.test;
-  }
-
-  const X_train_raw = trainIndices.map((i) => X_raw[i]);
-  const X_test_raw = testIndices.map((i) => X_raw[i]);
 
   // Fit scaler STRICTLY on training split
   const scaler = new StandardScaler();
-  scaler.fit(X_train_raw);
+  scaler.fit(encodedTrain);
 
-  const X_train = scaler.transform(X_train_raw);
-  const X_test = scaler.transform(X_test_raw);
+  const X_train = scaler.transform(encodedTrain);
+  const X_test = scaler.transform(encodedTest);
 
   const metrics: MLMetrics = {};
   const artifact: MLModelArtifact = {
@@ -800,6 +1046,8 @@ export function trainModel(
     taskType,
     features,
     targetColumn,
+    categoricalMappings,
+    numericMedians,
     scaler: { means: scaler.means, stds: scaler.stds },
     randomSeed: seed,
   };
@@ -807,52 +1055,152 @@ export function trainModel(
   let featureImportance: FeatureImportance[] = [];
 
   if (taskType === 'classification') {
+    const K = uniqueTargets.length;
     artifact.classes = uniqueTargets;
     const targetMap: Record<string, number> = {};
     uniqueTargets.forEach((t, i) => (targetMap[String(t)] = i));
 
-    const y_all = rawTarget.map((t) => targetMap[String(t)]);
-    const y_train = trainIndices.map((i) => y_all[i]);
-    const y_test = testIndices.map((i) => y_all[i]);
+    const y_train = trainRows.map((r) => targetMap[String(r[targetColumn!])] ?? 0);
+    const y_test = testRows.map((r) => targetMap[String(r[targetColumn!])] ?? 0);
 
     let predictions: number[] = [];
     let probabilities: number[] = [];
+    let classProbMatrix: number[][] = [];
 
     if (algorithm === 'logistic_regression') {
-      const lr = trainLogisticRegression(X_train, y_train.map((v) => (v === 0 ? 0 : 1)));
-      artifact.weights = lr.weights;
-      artifact.bias = lr.bias;
+      if (K <= 2) {
+        const lr = trainLogisticRegression(X_train, y_train.map((v) => (v === 1 ? 1 : 0)));
+        artifact.weights = lr.weights;
+        artifact.bias = lr.bias;
+
+        predictions = X_test.map((x) => {
+          let z = lr.bias;
+          for (let j = 0; j < features.length; j++) z += lr.weights[j] * x[j];
+          const p = 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
+          probabilities.push(p);
+          classProbMatrix.push([1 - p, p]);
+          return p >= 0.5 ? 1 : 0;
+        });
+
+        featureImportance = normalizeImportanceVector(lr.weights, features);
+      } else {
+        const models = uniqueTargets.map((_, cIdx) =>
+          trainLogisticRegression(X_train, y_train.map((v) => (v === cIdx ? 1 : 0)))
+        );
+        artifact.multiclassModels = models;
+        predictions = X_test.map((x) => {
+          const rawScores = models.map((m) => {
+            let z = m.bias;
+            for (let j = 0; j < features.length; j++) z += m.weights[j] * x[j];
+            return 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
+          });
+          const sSum = rawScores.reduce((a, b) => a + b, 0) || 1;
+          const probs = rawScores.map((s) => s / sSum);
+          classProbMatrix.push(probs);
+          let best = 0;
+          for (let c = 1; c < probs.length; c++) if (probs[c] > probs[best]) best = c;
+          probabilities.push(probs[best]);
+          return best;
+        });
+        const impAccum = new Array(features.length).fill(0);
+        models.forEach((m) => m.weights.forEach((w, j) => (impAccum[j] += Math.abs(w))));
+        featureImportance = normalizeImportanceVector(impAccum, features);
+      }
+    } else if (algorithm === 'svm') {
+      const C = Number(hyperparameters.C || 1.0);
+      if (K <= 2) {
+        const svm = trainLinearSVMClassifier(X_train, y_train.map((v) => (v === 1 ? 1 : 0)), C);
+        artifact.weights = svm.weights;
+        artifact.bias = svm.bias;
+        predictions = X_test.map((x) => {
+          let margin = svm.bias;
+          for (let j = 0; j < features.length; j++) margin += svm.weights[j] * x[j];
+          const p = 1 / (1 + Math.exp(-Math.max(-18, Math.min(18, margin * 1.5))));
+          probabilities.push(p);
+          classProbMatrix.push([1 - p, p]);
+          return margin >= 0 ? 1 : 0;
+        });
+        featureImportance = normalizeImportanceVector(svm.weights, features);
+      } else {
+        const models = uniqueTargets.map((_, cIdx) =>
+          trainLinearSVMClassifier(X_train, y_train.map((v) => (v === cIdx ? 1 : 0)), C)
+        );
+        artifact.multiclassModels = models;
+        predictions = X_test.map((x) => {
+          const exps = models.map((m) => {
+            let margin = m.bias;
+            for (let j = 0; j < features.length; j++) margin += m.weights[j] * x[j];
+            return Math.exp(Math.max(-15, Math.min(15, margin)));
+          });
+          const s = exps.reduce((a, b) => a + b, 0) || 1;
+          const probs = exps.map((e) => e / s);
+          classProbMatrix.push(probs);
+          let best = 0;
+          for (let c = 1; c < probs.length; c++) if (probs[c] > probs[best]) best = c;
+          probabilities.push(probs[best]);
+          return best;
+        });
+        const impAccum = new Array(features.length).fill(0);
+        models.forEach((m) => m.weights.forEach((w, j) => (impAccum[j] += Math.abs(w))));
+        featureImportance = normalizeImportanceVector(impAccum, features);
+      }
+    } else if (algorithm === 'knn') {
+      const k = Math.max(1, Math.min(Number(hyperparameters.n_neighbors || 5), X_train.length));
+      const maxProto = 600;
+      const stride = Math.max(1, Math.floor(X_train.length / maxProto));
+      const protoX: number[][] = [];
+      const protoY: number[] = [];
+      for (let i = 0; i < X_train.length; i += stride) {
+        protoX.push(X_train[i].map((v) => Math.round(v * 10000) / 10000));
+        protoY.push(y_train[i]);
+      }
+      artifact.knnTrainX = protoX;
+      artifact.knnTrainY = protoY;
+      artifact.knnK = k;
 
       predictions = X_test.map((x) => {
-        let z = lr.bias;
-        for (let j = 0; j < features.length; j++) z += lr.weights[j] * x[j];
-        const p = 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
-        probabilities.push(p);
-        return p >= 0.5 ? 1 : 0;
+        const out = predictKNNSingle(x, X_train, y_train, k, true, K);
+        probabilities.push(out.posProb);
+        classProbMatrix.push(out.classProbs);
+        return out.prediction;
       });
 
-      const totalWeight = lr.weights.reduce((a, b) => a + Math.abs(b), 0) || 1;
-      featureImportance = features.map((f, i) => ({
-        feature: f,
-        importance: Math.round((Math.abs(lr.weights[i]) / totalWeight) * 1000) / 1000,
-      }));
+      const impScores = new Array(features.length).fill(0);
+      for (let fIdx = 0; fIdx < features.length; fIdx++) {
+        const classMeans: number[] = [];
+        for (let c = 0; c < K; c++) {
+          const vals = X_train.filter((_, i) => y_train[i] === c).map((r) => r[fIdx]);
+          if (vals.length > 0) classMeans.push(vals.reduce((a, b) => a + b, 0) / vals.length);
+        }
+        const mAvg = classMeans.reduce((a, b) => a + b, 0) / Math.max(1, classMeans.length);
+        impScores[fIdx] = classMeans.reduce((s, m) => s + Math.abs(m - mAvg), 0);
+      }
+      featureImportance = normalizeImportanceVector(impScores, features);
     } else if (algorithm === 'random_forest') {
       const forest = trainRandomForest(X_train, y_train, 15, 5, true, seed);
       artifact.forestTrees = forest;
 
       predictions = X_test.map((x) => {
-        const votes = forest.map((t) => Number(predictTree(t, x)));
-        const voteCount: Record<number, number> = {};
-        votes.forEach((v) => (voteCount[v] = (voteCount[v] || 0) + 1));
-        const winner = Number(Object.entries(voteCount).sort((a, b) => b[1] - a[1])[0][0]);
-        probabilities.push(votes.filter((v) => v === 1).length / forest.length);
+        const voteProbs = new Array(K).fill(0);
+        const leaves = forest.map((t) => predictTreeLeaf(t, x));
+        leaves.forEach((leaf) => {
+          const cls = Number(leaf.prediction);
+          if (leaf.classProbs) {
+            for (let c = 0; c < K; c++) voteProbs[c] += (leaf.classProbs[String(c)] ?? 0) / forest.length;
+          } else if (cls >= 0 && cls < K) {
+            voteProbs[cls] += 1 / forest.length;
+          }
+        });
+        let winner = 0;
+        for (let c = 1; c < K; c++) if (voteProbs[c] > voteProbs[winner]) winner = c;
+        classProbMatrix.push(voteProbs);
+        probabilities.push(K === 2 ? voteProbs[1] : voteProbs[winner]);
         return winner;
       });
 
-      featureImportance = features.map((f) => ({
-        feature: f,
-        importance: Math.round((1 / features.length) * 1000) / 1000,
-      }));
+      const impAcc = new Array(features.length).fill(0);
+      forest.forEach((t) => accumulateTreeImportance(t, impAcc));
+      featureImportance = normalizeImportanceVector(impAcc, features);
     } else if (algorithm === 'naive_bayes') {
       const nb = trainGaussianNaiveBayes(X_train, y_train);
       artifact.classPriors = nb.classPriors;
@@ -861,32 +1209,51 @@ export function trainModel(
 
       predictions = X_test.map((x) => {
         const res = predictGaussianNaiveBayes(x, nb);
+        const probs = new Array(K).fill(0);
+        if (K === 2) {
+          probs[1] = res.posProba;
+          probs[0] = 1 - res.posProba;
+        } else {
+          probs[res.pred] = res.proba;
+          const rem = (1 - res.proba) / Math.max(1, K - 1);
+          for (let c = 0; c < K; c++) if (c !== res.pred) probs[c] = rem;
+        }
+        classProbMatrix.push(probs);
         probabilities.push(res.posProba);
         return res.pred;
       });
 
-      featureImportance = features.map((f) => ({
-        feature: f,
-        importance: Math.round((1 / features.length) * 1000) / 1000,
-      }));
+      const impScores = new Array(features.length).fill(0);
+      for (let fIdx = 0; fIdx < features.length; fIdx++) {
+        const means = nb.classes.map((c) => nb.classMeans[String(c)]?.[fIdx] ?? 0);
+        const meanAvg = means.reduce((a, b) => a + b, 0) / Math.max(1, means.length);
+        impScores[fIdx] = means.reduce((s, m) => s + Math.abs(m - meanAvg), 0);
+      }
+      featureImportance = normalizeImportanceVector(impScores, features);
     } else {
       // Decision Tree CART
       const tree = buildDecisionTree(X_train, y_train, 0, 5, 3, true);
       artifact.treeRoot = tree;
 
       predictions = X_test.map((x) => {
-        const p = Number(predictTree(tree, x));
-        probabilities.push(p === 1 ? 0.9 : 0.1);
+        const leaf = predictTreeLeaf(tree, x);
+        const p = Number(leaf.prediction);
+        const probs = new Array(K).fill(0);
+        for (let c = 0; c < K; c++) {
+          probs[c] = leaf.classProbs?.[String(c)] ?? (c === p ? 0.9 : 0.1 / Math.max(1, K - 1));
+        }
+        const s = probs.reduce((a, b) => a + b, 0) || 1;
+        const normProbs = probs.map((v) => v / s);
+        classProbMatrix.push(normProbs);
+        probabilities.push(K === 2 ? normProbs[1] : normProbs[p]);
         return p;
       });
 
-      featureImportance = features.map((f) => ({
-        feature: f,
-        importance: Math.round((1 / features.length) * 1000) / 1000,
-      }));
+      const impAcc = new Array(features.length).fill(0);
+      accumulateTreeImportance(tree, impAcc);
+      featureImportance = normalizeImportanceVector(impAcc, features);
     }
 
-    // Classification Metrics
     let correct = 0;
     const labels = uniqueTargets.map(String);
     const cm: number[][] = Array.from({ length: labels.length }, () =>
@@ -896,7 +1263,7 @@ export function trainModel(
     for (let i = 0; i < y_test.length; i++) {
       const act = y_test[i];
       const pred = predictions[i] ?? 0;
-      if (act < labels.length && pred < labels.length) {
+      if (act >= 0 && act < labels.length && pred >= 0 && pred < labels.length) {
         cm[act][pred]++;
       }
       if (act === pred) correct++;
@@ -904,72 +1271,131 @@ export function trainModel(
 
     const totalTest = y_test.length;
     const accuracy = totalTest > 0 ? correct / totalTest : 0;
-    const tp = cm[1]?.[1] ?? 0;
-    const fp = cm[0]?.[1] ?? 0;
-    const fn = cm[1]?.[0] ?? 0;
-    const tn = cm[0]?.[0] ?? 0;
 
-    const precision = tp + fp > 0 ? tp / (tp + fp) : 0;
-    const recall = tp + fn > 0 ? tp / (tp + fn) : 0;
-    const specificity = tn + fp > 0 ? tn / (tn + fp) : (tn > 0 ? 1 : 0);
-    const f1Score = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
-    const balancedAccuracy = (recall + specificity) / 2;
+    let precision = 0;
+    let recall = 0;
+    let specificity = 0;
+    let f1Score = 0;
+    let balancedAccuracy = 0;
+    let tp: number | undefined;
+    let tn: number | undefined;
+    let fp: number | undefined;
+    let fn: number | undefined;
 
-    // Exact ROC-AUC & Continuous ROC Curve calculation from true held-out test predictions
-    let rocAuc = 0.5;
-    const rocPoints: { fpr: number; tpr: number; threshold: number }[] = [];
-
-    if (uniqueTargets.length === 2 && probabilities.length === y_test.length) {
-      const posCount = y_test.filter((v) => v === 1).length;
-      const negCount = y_test.length - posCount;
-
-      if (posCount > 0 && negCount > 0) {
-        const paired = probabilities
-          .map((p, i) => ({ p, y: y_test[i] }))
-          .sort((a, b) => b.p - a.p);
-
-        const distinctThresholds = Array.from(new Set(paired.map((item) => item.p))).sort(
-          (a, b) => b - a
-        );
-
-        rocPoints.push({ fpr: 0, tpr: 0, threshold: Math.min(1.0, (distinctThresholds[0] ?? 0.5) + 0.05) });
-
-        let aucSum = 0;
-        let prevFpr = 0;
-        let prevTpr = 0;
-
-        for (const thresh of distinctThresholds) {
-          let tpCount = 0;
-          let fpCount = 0;
-
-          for (const item of paired) {
-            if (item.p >= thresh) {
-              if (item.y === 1) tpCount++;
-              else fpCount++;
-            }
+    if (labels.length === 2) {
+      tp = cm[1]?.[1] ?? 0;
+      fp = cm[0]?.[1] ?? 0;
+      fn = cm[1]?.[0] ?? 0;
+      tn = cm[0]?.[0] ?? 0;
+      precision = tp + fp > 0 ? tp / (tp + fp) : 0;
+      recall = tp + fn > 0 ? tp / (tp + fn) : 0;
+      specificity = tn + fp > 0 ? tn / (tn + fp) : 0;
+      f1Score = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+      balancedAccuracy = (recall + specificity) / 2;
+    } else {
+      let pSum = 0;
+      let rSum = 0;
+      let spSum = 0;
+      let f1Sum = 0;
+      let activeClasses = 0;
+      for (let c = 0; c < labels.length; c++) {
+        const cTp = cm[c][c];
+        let cFp = 0;
+        let cFn = 0;
+        let cTn = 0;
+        for (let rIdx = 0; rIdx < labels.length; rIdx++) {
+          for (let cIdx = 0; cIdx < labels.length; cIdx++) {
+            if (rIdx !== c && cIdx === c) cFp += cm[rIdx][cIdx];
+            else if (rIdx === c && cIdx !== c) cFn += cm[rIdx][cIdx];
+            else if (rIdx !== c && cIdx !== c) cTn += cm[rIdx][cIdx];
           }
-
-          const currentFpr = fpCount / negCount;
-          const currentTpr = tpCount / posCount;
-
-          rocPoints.push({
-            fpr: Math.round(currentFpr * 1000) / 1000,
-            tpr: Math.round(currentTpr * 1000) / 1000,
-            threshold: Math.round(thresh * 1000) / 1000,
-          });
-
-          aucSum += ((currentFpr - prevFpr) * (currentTpr + prevTpr)) / 2;
-          prevFpr = currentFpr;
-          prevTpr = currentTpr;
         }
-
-        if (prevFpr < 1 || prevTpr < 1) {
-          aucSum += ((1 - prevFpr) * (1 + prevTpr)) / 2;
-          rocPoints.push({ fpr: 1, tpr: 1, threshold: 0 });
-        }
-
-        rocAuc = Math.max(0.0, Math.min(1.0, aucSum));
+        if (cTp + cFn === 0 && cTp + cFp === 0) continue;
+        activeClasses++;
+        const prC = cTp + cFp > 0 ? cTp / (cTp + cFp) : 0;
+        const rcC = cTp + cFn > 0 ? cTp / (cTp + cFn) : 0;
+        const spC = cTn + cFp > 0 ? cTn / (cTn + cFp) : 0;
+        const f1C = prC + rcC > 0 ? (2 * prC * rcC) / (prC + rcC) : 0;
+        pSum += prC;
+        rSum += rcC;
+        spSum += spC;
+        f1Sum += f1C;
       }
+      const denomC = Math.max(1, activeClasses);
+      precision = pSum / denomC;
+      recall = rSum / denomC;
+      specificity = spSum / denomC;
+      f1Score = f1Sum / denomC;
+      balancedAccuracy = recall;
+    }
+
+    let logLossSum = 0;
+    if (classProbMatrix.length === y_test.length && y_test.length > 0) {
+      for (let i = 0; i < y_test.length; i++) {
+        const act = y_test[i];
+        const pAct = Math.max(1e-7, Math.min(1 - 1e-7, classProbMatrix[i]?.[act] ?? 0.5));
+        logLossSum -= Math.log(pAct);
+      }
+      metrics.logLoss = Math.round((logLossSum / y_test.length) * 1000) / 1000;
+    }
+
+    const computeBinaryRoc = (probsArr: number[], yBin: number[]) => {
+      const posCount = yBin.filter((v) => v === 1).length;
+      const negCount = yBin.length - posCount;
+      const pts: { fpr: number; tpr: number; threshold: number }[] = [];
+      if (posCount === 0 || negCount === 0) return { auc: 0.5, pts };
+      const paired = probsArr.map((p, i) => ({ p, y: yBin[i] })).sort((a, b) => b.p - a.p);
+      const distinctThresholds = Array.from(new Set(paired.map((item) => item.p))).sort((a, b) => b - a);
+      pts.push({ fpr: 0, tpr: 0, threshold: Math.min(1.0, (distinctThresholds[0] ?? 0.5) + 0.05) });
+      let aucSum = 0;
+      let prevFpr = 0;
+      let prevTpr = 0;
+      for (const thresh of distinctThresholds) {
+        let tpC = 0;
+        let fpC = 0;
+        for (const item of paired) {
+          if (item.p >= thresh) {
+            if (item.y === 1) tpC++;
+            else fpC++;
+          }
+        }
+        const currentFpr = fpC / negCount;
+        const currentTpr = tpC / posCount;
+        pts.push({
+          fpr: Math.round(currentFpr * 1000) / 1000,
+          tpr: Math.round(currentTpr * 1000) / 1000,
+          threshold: Math.round(thresh * 1000) / 1000,
+        });
+        aucSum += ((currentFpr - prevFpr) * (currentTpr + prevTpr)) / 2;
+        prevFpr = currentFpr;
+        prevTpr = currentTpr;
+      }
+      if (prevFpr < 1 || prevTpr < 1) {
+        aucSum += ((1 - prevFpr) * (1 + prevTpr)) / 2;
+        pts.push({ fpr: 1, tpr: 1, threshold: 0 });
+      }
+      return { auc: Math.max(0.0, Math.min(1.0, aucSum)), pts };
+    };
+
+    let rocAuc = 0.5;
+    let rocPoints: { fpr: number; tpr: number; threshold: number }[] = [];
+
+    if (labels.length === 2 && probabilities.length === y_test.length) {
+      const binRes = computeBinaryRoc(probabilities, y_test.map((v) => (v === 1 ? 1 : 0)));
+      rocAuc = binRes.auc;
+      rocPoints = binRes.pts;
+    } else if (labels.length > 2 && classProbMatrix.length === y_test.length) {
+      let aucTotal = 0;
+      let aucCnt = 0;
+      for (let c = 0; c < labels.length; c++) {
+        const yBinC = y_test.map((v) => (v === c ? 1 : 0));
+        if (!yBinC.includes(1) || !yBinC.includes(0)) continue;
+        const resC = computeBinaryRoc(classProbMatrix.map((row) => row[c] ?? 0), yBinC);
+        aucTotal += resC.auc;
+        aucCnt++;
+        if (c === 0) rocPoints = resC.pts;
+      }
+      if (aucCnt > 0) rocAuc = aucTotal / aucCnt;
     }
 
     if (rocPoints.length === 0) {
@@ -977,7 +1403,7 @@ export function trainModel(
       rocPoints.push({ fpr: 1, tpr: 1, threshold: 0 });
     }
 
-    const testPredictions = testIndices.map((origIdx, i) => ({
+    const testPredictions = testRows.map((_, i) => ({
       actual: labels[y_test[i]] ?? String(y_test[i]),
       predicted: labels[predictions[i]] ?? String(predictions[i]),
       probability: probabilities[i] !== undefined ? Math.round(probabilities[i] * 1000) / 1000 : undefined,
@@ -1003,9 +1429,8 @@ export function trainModel(
     metrics.testPredictions = testPredictions;
   } else {
     // Regression
-    const y_all = rawTarget.map((v) => Number(v) || 0);
-    const y_train = trainIndices.map((i) => y_all[i]);
-    const y_test = testIndices.map((i) => y_all[i]);
+    const y_train = trainRows.map((r) => parseNumericFeatureOrThrow(r[targetColumn!]) ?? 0);
+    const y_test = testRows.map((r) => parseNumericFeatureOrThrow(r[targetColumn!]) ?? 0);
 
     let predictions: number[] = [];
 
@@ -1020,12 +1445,44 @@ export function trainModel(
         for (let j = 0; j < features.length; j++) val += model.weights[j] * x[j];
         return val;
       });
+      featureImportance = normalizeImportanceVector(model.weights, features);
+    } else if (algorithm === 'svm') {
+      const C = Number(hyperparameters.C || 1.0);
+      const svr = trainLinearSVR(X_train, y_train, C);
+      artifact.weights = svr.weights;
+      artifact.bias = svr.bias;
+      predictions = X_test.map((x) => {
+        let val = svr.bias;
+        for (let j = 0; j < features.length; j++) val += svr.weights[j] * x[j];
+        return val;
+      });
+      featureImportance = normalizeImportanceVector(svr.weights, features);
+    } else if (algorithm === 'knn') {
+      const k = Math.max(1, Math.min(Number(hyperparameters.n_neighbors || 5), X_train.length));
+      const maxProto = 600;
+      const stride = Math.max(1, Math.floor(X_train.length / maxProto));
+      const protoX: number[][] = [];
+      const protoY: number[] = [];
+      for (let i = 0; i < X_train.length; i += stride) {
+        protoX.push(X_train[i].map((v) => Math.round(v * 10000) / 10000));
+        protoY.push(y_train[i]);
+      }
+      artifact.knnTrainX = protoX;
+      artifact.knnTrainY = protoY;
+      artifact.knnK = k;
 
-      const totalWeight = model.weights.reduce((a, b) => a + Math.abs(b), 0) || 1;
-      featureImportance = features.map((f, i) => ({
-        feature: f,
-        importance: Math.round((Math.abs(model.weights[i]) / totalWeight) * 1000) / 1000,
-      }));
+      predictions = X_test.map((x) => predictKNNSingle(x, X_train, y_train, k, false).prediction);
+      const meanY = y_train.reduce((a, b) => a + b, 0) / Math.max(1, y_train.length);
+      const impScores = features.map((_, j) => {
+        let sxy = 0;
+        let sxx = 0;
+        for (let i = 0; i < X_train.length; i++) {
+          sxy += X_train[i][j] * (y_train[i] - meanY);
+          sxx += X_train[i][j] * X_train[i][j];
+        }
+        return sxx > 0 ? Math.abs(sxy / sxx) : 0;
+      });
+      featureImportance = normalizeImportanceVector(impScores, features);
     } else if (algorithm === 'random_forest') {
       const forest = trainRandomForest(X_train, y_train, 15, 5, false, seed);
       artifact.forestTrees = forest;
@@ -1035,20 +1492,17 @@ export function trainModel(
         return preds.reduce((a, b) => a + b, 0) / forest.length;
       });
 
-      featureImportance = features.map((f) => ({
-        feature: f,
-        importance: Math.round((1 / features.length) * 1000) / 1000,
-      }));
+      const impAcc = new Array(features.length).fill(0);
+      forest.forEach((t) => accumulateTreeImportance(t, impAcc));
+      featureImportance = normalizeImportanceVector(impAcc, features);
     } else {
-      // Decision Tree Regression
       const tree = buildDecisionTree(X_train, y_train, 0, 5, 4, false);
       artifact.treeRoot = tree;
 
       predictions = X_test.map((x) => Number(predictTree(tree, x)));
-      featureImportance = features.map((f) => ({
-        feature: f,
-        importance: Math.round((1 / features.length) * 1000) / 1000,
-      }));
+      const impAcc = new Array(features.length).fill(0);
+      accumulateTreeImportance(tree, impAcc);
+      featureImportance = normalizeImportanceVector(impAcc, features);
     }
 
     let sumSqErr = 0;
@@ -1066,7 +1520,7 @@ export function trainModel(
     const mse = y_test.length > 0 ? sumSqErr / y_test.length : 0;
     const mae = y_test.length > 0 ? sumAbsErr / y_test.length : 0;
     const rmse = Math.sqrt(mse);
-    const r2 = totalVar > 0 ? Math.max(0, 1 - sumSqErr / totalVar) : 0;
+    const r2 = totalVar > 0 ? 1 - sumSqErr / totalVar : 0;
 
     metrics.mse = Math.round(mse * 1000) / 1000;
     metrics.rmse = Math.round(rmse * 1000) / 1000;
@@ -1087,8 +1541,111 @@ export function trainModel(
   };
 }
 
+export function trainModel(
+  data: Record<string, any>[],
+  taskType: MLTaskType,
+  algorithm: MLAlgorithm,
+  features: string[],
+  targetColumn?: string,
+  hyperparameters: Record<string, any> = {}
+): MLTrainResult {
+  const seed = hyperparameters.seed ?? 42;
+  const testRatio = hyperparameters.testRatio ?? 0.25;
+
+  const neededCols = targetColumn ? [...features, targetColumn] : features;
+  const cleanRows = data.filter((row) =>
+    neededCols.every((col) => row[col] !== null && row[col] !== undefined && String(row[col]).trim() !== '') &&
+    (taskType !== 'regression' || !targetColumn || parseNumericFeatureOrThrow(row[targetColumn]) !== null)
+  );
+
+  if (cleanRows.length < 8) {
+    throw new Error(`Insufficient complete rows for ML (${cleanRows.length} found, minimum 8 required).`);
+  }
+
+  if (taskType === 'clustering') {
+    const { encodedTrain } = fitFeaturesStrictOnTrain(cleanRows, cleanRows, features);
+    const scaler = new StandardScaler();
+    const X_scaled = scaler.fitTransform(encodedTrain);
+    const k = Math.max(2, Math.min(hyperparameters.k || 3, Math.max(2, cleanRows.length - 1)));
+    const { centroids, labels, inertia } = trainKMeans(X_scaled, k, 50, seed);
+    const sil = computeRealSilhouetteScore(X_scaled, labels);
+
+    const counts: Record<string, number> = {};
+    labels.forEach((l) => (counts[`Cluster ${l + 1}`] = (counts[`Cluster ${l + 1}`] || 0) + 1));
+
+    const colStds = features.map((_, j) => {
+      const col = X_scaled.map((r) => r[j]);
+      const m = col.reduce((a, b) => a + b, 0) / Math.max(1, col.length);
+      return Math.sqrt(col.reduce((s, v) => s + Math.pow(v - m, 2), 0) / Math.max(1, col.length - 1));
+    });
+
+    const artifact: MLModelArtifact = {
+      algorithm,
+      taskType,
+      features,
+      centroids,
+      scaler: { means: scaler.means, stds: scaler.stds },
+      randomSeed: seed,
+    };
+
+    return {
+      algorithm,
+      taskType,
+      features,
+      targetColumn: undefined,
+      metrics: {
+        inertia,
+        silhouetteScore: sil,
+        clusterCounts: counts,
+      },
+      featureImportance: normalizeImportanceVector(colStds, features),
+      trainSize: X_scaled.length,
+      testSize: 0,
+      artifact,
+    };
+  }
+
+  if (!targetColumn) {
+    throw new Error(`Target column is required for supervised ${taskType}.`);
+  }
+
+  const rawTarget = cleanRows.map((r) => r[targetColumn]);
+  const uniqueTargets = Array.from(new Set(rawTarget));
+  if (taskType === 'classification' && uniqueTargets.length < 2) {
+    throw new Error(`Classification requires at least 2 distinct target classes in "${targetColumn}".`);
+  }
+
+  let trainIndices: number[] = [];
+  let testIndices: number[] = [];
+  const rowIndices = Array.from({ length: cleanRows.length }, (_, i) => i);
+
+  if (taskType === 'classification') {
+    const split = stratifiedTrainTestSplit(rowIndices, (idx) => rawTarget[idx], testRatio, seed);
+    trainIndices = split.train;
+    testIndices = split.test;
+  } else {
+    const split = trainTestSplit(rowIndices, testRatio, seed);
+    trainIndices = split.train;
+    testIndices = split.test;
+  }
+
+  const trainRows = trainIndices.map((i) => cleanRows[i]);
+  const testRows = testIndices.map((i) => cleanRows[i]);
+
+  return fitAndEvaluateOnSplit(
+    trainRows,
+    testRows,
+    taskType,
+    algorithm,
+    features,
+    targetColumn,
+    uniqueTargets,
+    hyperparameters
+  );
+}
+
 // --------------------------------------------------------------------------
-// 10. K-FOLD CROSS-VALIDATION
+// 10. STRICT DISJOINT K-FOLD CROSS-VALIDATION (ZERO LEAKAGE)
 // --------------------------------------------------------------------------
 export function crossValidateModel(
   data: Record<string, any>[],
@@ -1097,7 +1654,8 @@ export function crossValidateModel(
   features: string[],
   targetColumn?: string,
   kFolds = 5,
-  seed = 42
+  seed = 42,
+  primaryMetric?: string
 ): {
   kFolds: number;
   meanMetric: number;
@@ -1107,46 +1665,96 @@ export function crossValidateModel(
 } {
   const neededCols = targetColumn ? [...features, targetColumn] : features;
   const cleanRows = data.filter((row) =>
-    neededCols.every((col) => row[col] !== null && row[col] !== undefined && row[col] !== '')
+    neededCols.every((col) => row[col] !== null && row[col] !== undefined && String(row[col]).trim() !== '') &&
+    (taskType !== 'regression' || !targetColumn || parseNumericFeatureOrThrow(row[targetColumn]) !== null)
   );
 
   const n = cleanRows.length;
-  const foldSize = Math.floor(n / kFolds);
+  const effFolds = Math.max(2, Math.min(kFolds, Math.floor(n / 2)));
+  const rawTarget = targetColumn ? cleanRows.map((r) => r[targetColumn]) : [];
+  const uniqueTargets = Array.from(new Set(rawTarget));
+
+  let s = seed;
+  const rand = () => {
+    s = (1103515245 * s + 12345) % 0x80000000;
+    return s / (0x80000000 - 1);
+  };
+
+  const folds: number[][] = Array.from({ length: effFolds }, () => []);
+  if (taskType === 'classification' && targetColumn) {
+    const buckets: Record<string, number[]> = {};
+    cleanRows.forEach((r, idx) => {
+      const k = String(r[targetColumn]);
+      if (!buckets[k]) buckets[k] = [];
+      buckets[k].push(idx);
+    });
+    for (const key of Object.keys(buckets).sort()) {
+      const idxs = [...buckets[key]];
+      for (let i = idxs.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [idxs[i], idxs[j]] = [idxs[j], idxs[i]];
+      }
+      idxs.forEach((idx, pos) => {
+        folds[pos % effFolds].push(idx);
+      });
+    }
+  } else {
+    const allIdx = Array.from({ length: n }, (_, i) => i);
+    for (let i = allIdx.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [allIdx[i], allIdx[j]] = [allIdx[j], allIdx[i]];
+    }
+    allIdx.forEach((idx, pos) => {
+      folds[pos % effFolds].push(idx);
+    });
+  }
+
   const foldScores: number[] = [];
+  for (let k = 0; k < effFolds; k++) {
+    const testSet = new Set(folds[k]);
+    const trainRows = cleanRows.filter((_, i) => !testSet.has(i));
+    const testRows = cleanRows.filter((_, i) => testSet.has(i));
+    if (trainRows.length < 3 || testRows.length === 0) continue;
 
-  for (let k = 0; k < kFolds; k++) {
-    const testStart = k * foldSize;
-    const testEnd = k === kFolds - 1 ? n : (k + 1) * foldSize;
-
-    const trainRows = [...cleanRows.slice(0, testStart), ...cleanRows.slice(testEnd)];
-    const testRows = cleanRows.slice(testStart, testEnd);
-
-    const trained = trainModel(
-      [...trainRows, ...testRows],
+    const evaluated = fitAndEvaluateOnSplit(
+      trainRows,
+      testRows,
       taskType,
       algorithm,
       features,
       targetColumn,
-      { seed: seed + k, testRatio: testRows.length / n }
+      uniqueTargets,
+      { seed: seed + k }
     );
 
-    const score =
-      taskType === 'classification'
-        ? (trained.metrics.f1Score ?? trained.metrics.accuracy ?? 0)
-        : (trained.metrics.r2 ?? 0);
+    let score = 0;
+    if (taskType === 'classification') {
+      if (primaryMetric === 'accuracy') score = evaluated.metrics.accuracy ?? 0;
+      else if (primaryMetric === 'roc_auc') score = evaluated.metrics.rocAuc ?? 0.5;
+      else if (primaryMetric === 'balanced_accuracy') score = evaluated.metrics.balancedAccuracy ?? 0;
+      else if (primaryMetric === 'log_loss') score = evaluated.metrics.logLoss ?? 0;
+      else score = evaluated.metrics.f1Score ?? evaluated.metrics.accuracy ?? 0;
+    } else {
+      if (primaryMetric === 'rmse') score = evaluated.metrics.rmse ?? 0;
+      else if (primaryMetric === 'mae') score = evaluated.metrics.mae ?? 0;
+      else if (primaryMetric === 'mse') score = evaluated.metrics.mse ?? 0;
+      else score = evaluated.metrics.r2 ?? 0;
+    }
     foldScores.push(score);
   }
 
-  const mean = foldScores.reduce((a, b) => a + b, 0) / foldScores.length;
+  const mean = foldScores.length > 0 ? foldScores.reduce((a, b) => a + b, 0) / foldScores.length : 0;
   const variance =
-    foldScores.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / Math.max(1, foldScores.length - 1);
+    foldScores.length > 1
+      ? foldScores.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / (foldScores.length - 1)
+      : 0;
   const std = Math.sqrt(variance);
 
   return {
-    kFolds,
+    kFolds: effFolds,
     meanMetric: Math.round(mean * 1000) / 1000,
     stdMetric: Math.round(std * 1000) / 1000,
-    metricName: taskType === 'classification' ? 'F1-Score' : 'R-Squared',
+    metricName: primaryMetric || (taskType === 'classification' ? 'F1-Score' : 'R-Squared'),
     foldScores: foldScores.map((s) => Math.round(s * 1000) / 1000),
   };
 }
@@ -1168,12 +1776,16 @@ export function runModelComparison(
           { id: 'random_forest', name: 'Random Forest' },
           { id: 'decision_tree', name: 'Decision Tree (CART)' },
           { id: 'naive_bayes', name: 'Gaussian Naive Bayes' },
+          { id: 'knn', name: 'K-Nearest Neighbors' },
+          { id: 'svm', name: 'Support Vector Machine' },
         ]
       : [
           { id: 'linear_regression', name: 'Linear Regression (OLS)' },
           { id: 'ridge_regression', name: 'Ridge Regression (L2)' },
           { id: 'random_forest', name: 'Random Forest Regressor' },
           { id: 'decision_tree', name: 'Decision Tree Regressor' },
+          { id: 'knn', name: 'KNN Regressor' },
+          { id: 'svm', name: 'Support Vector Regressor' },
         ];
 
   const results: ModelComparisonLeaderboardItem[] = [];
@@ -1203,7 +1815,6 @@ export function runModelComparison(
     }
   }
 
-  // Sort by primary score descending
   results.sort((a, b) => b.primaryScore - a.primaryScore);
   return results;
 }
@@ -1213,16 +1824,23 @@ export function runModelComparison(
 // --------------------------------------------------------------------------
 export function predictSample(
   artifact: MLModelArtifact,
-  inputValues: Record<string, number>
+  inputValues: Record<string, any>
 ): { prediction: any; confidence?: number; explanation?: string } {
-  const { features, scaler, algorithm, taskType } = artifact;
+  const { features, scaler, algorithm, taskType, categoricalMappings, numericMedians } = artifact;
 
-  // Leakage-free standardization using training scaler parameters
   const normX = features.map((f, i) => {
-    const raw = inputValues[f] ?? 0;
+    const rawVal = inputValues?.[f];
+    let encodedVal: number;
+    if (categoricalMappings?.[f]) {
+      const key = rawVal === null || rawVal === undefined ? '' : String(rawVal).trim();
+      encodedVal = key in categoricalMappings[f] ? categoricalMappings[f][key] : -1;
+    } else {
+      const parsed = parseNumericFeatureOrThrow(rawVal);
+      encodedVal = parsed !== null ? parsed : (numericMedians?.[i] ?? 0);
+    }
     const mean = scaler?.means?.[i] ?? 0;
     const std = scaler?.stds?.[i] || 1;
-    return (raw - mean) / std;
+    return (encodedVal - mean) / std;
   });
 
   if (taskType === 'clustering' && artifact.centroids) {
@@ -1244,6 +1862,25 @@ export function predictSample(
   }
 
   if (taskType === 'classification') {
+    const K = artifact.classes?.length || 2;
+    if ((algorithm === 'logistic_regression' || algorithm === 'svm') && artifact.multiclassModels?.length) {
+      const scores = artifact.multiclassModels.map((m) => {
+        let z = m.bias;
+        for (let i = 0; i < normX.length; i++) z += (m.weights[i] || 0) * normX[i];
+        return 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
+      });
+      const sum = scores.reduce((a, b) => a + b, 0) || 1;
+      const probs = scores.map((s) => s / sum);
+      let bestIdx = 0;
+      for (let c = 1; c < probs.length; c++) if (probs[c] > probs[bestIdx]) bestIdx = c;
+      const classLabel = artifact.classes?.[bestIdx] ?? bestIdx;
+      return {
+        prediction: classLabel,
+        confidence: Math.round(probs[bestIdx] * 100) / 100,
+        explanation: `Multiclass linear margin evaluated ${K} one-vs-rest hyperplanes (${(probs[bestIdx] * 100).toFixed(1)}% probability).`,
+      };
+    }
+
     if (algorithm === 'logistic_regression' && artifact.weights && artifact.bias !== undefined) {
       let z = artifact.bias;
       for (let i = 0; i < normX.length; i++) z += artifact.weights[i] * normX[i];
@@ -1257,17 +1894,47 @@ export function predictSample(
       };
     }
 
-    if (algorithm === 'random_forest' && artifact.forestTrees) {
-      const votes = artifact.forestTrees.map((t) => Number(predictTree(t, normX)));
-      const voteCount: Record<number, number> = {};
-      votes.forEach((v) => (voteCount[v] = (voteCount[v] || 0) + 1));
-      const winnerIdx = Number(Object.entries(voteCount).sort((a, b) => b[1] - a[1])[0][0]);
-      const classLabel = artifact.classes?.[winnerIdx] ?? winnerIdx;
-      const conf = (voteCount[winnerIdx] || 1) / artifact.forestTrees.length;
+    if (algorithm === 'svm' && artifact.weights && artifact.bias !== undefined) {
+      let z = artifact.bias;
+      for (let i = 0; i < normX.length; i++) z += artifact.weights[i] * normX[i];
+      const prob = 1 / (1 + Math.exp(-Math.max(-18, Math.min(18, z * 1.5))));
+      const predIdx = z >= 0 ? 1 : 0;
+      const classLabel = artifact.classes?.[predIdx] ?? (predIdx === 1 ? 'Positive' : 'Negative');
       return {
         prediction: classLabel,
-        confidence: Math.round(conf * 100) / 100,
-        explanation: `Random Forest majority consensus: ${voteCount[winnerIdx]}/${artifact.forestTrees.length} ensemble trees voted for ${classLabel}.`,
+        confidence: Math.round((predIdx === 1 ? prob : 1 - prob) * 100) / 100,
+        explanation: `SVM decision boundary signed margin = ${z.toFixed(3)}.`,
+      };
+    }
+
+    if (algorithm === 'knn' && artifact.knnTrainX && artifact.knnTrainY) {
+      const out = predictKNNSingle(normX, artifact.knnTrainX, artifact.knnTrainY, artifact.knnK || 5, true, K);
+      const classLabel = artifact.classes?.[out.prediction] ?? out.prediction;
+      return {
+        prediction: classLabel,
+        confidence: Math.round((out.classProbs[out.prediction] || 0.5) * 100) / 100,
+        explanation: `Distance-weighted ${artifact.knnK || 5}-NN local neighborhood vote assigned "${classLabel}".`,
+      };
+    }
+
+    if (algorithm === 'random_forest' && artifact.forestTrees) {
+      const voteProbs = new Array(K).fill(0);
+      artifact.forestTrees.forEach((t) => {
+        const leaf = predictTreeLeaf(t, normX);
+        const cls = Number(leaf.prediction);
+        if (leaf.classProbs) {
+          for (let c = 0; c < K; c++) voteProbs[c] += (leaf.classProbs[String(c)] ?? 0) / artifact.forestTrees!.length;
+        } else if (cls >= 0 && cls < K) {
+          voteProbs[cls] += 1 / artifact.forestTrees!.length;
+        }
+      });
+      let winnerIdx = 0;
+      for (let c = 1; c < K; c++) if (voteProbs[c] > voteProbs[winnerIdx]) winnerIdx = c;
+      const classLabel = artifact.classes?.[winnerIdx] ?? winnerIdx;
+      return {
+        prediction: classLabel,
+        confidence: Math.round(voteProbs[winnerIdx] * 100) / 100,
+        explanation: `Random Forest probability consensus across ${artifact.forestTrees.length} ensemble trees: ${(voteProbs[winnerIdx] * 100).toFixed(1)}% for ${classLabel}.`,
       };
     }
 
@@ -1288,17 +1955,26 @@ export function predictSample(
     }
 
     if (artifact.treeRoot) {
-      const pred = predictTree(artifact.treeRoot, normX);
+      const leaf = predictTreeLeaf(artifact.treeRoot, normX);
+      const pred = leaf.prediction;
       const classLabel = artifact.classes?.[Number(pred)] ?? pred;
+      const conf = leaf.classProbs?.[String(pred)] ?? 0.5;
       return {
         prediction: classLabel,
-        confidence: 0.9,
-        explanation: `Traversed decision tree to leaf node.`,
+        confidence: Math.round(conf * 100) / 100,
+        explanation: `Traversed decision tree to leaf node (empirical leaf confidence ${(conf * 100).toFixed(1)}%).`,
       };
     }
   }
 
   if (taskType === 'regression') {
+    if (algorithm === 'knn' && artifact.knnTrainX && artifact.knnTrainY) {
+      const out = predictKNNSingle(normX, artifact.knnTrainX, artifact.knnTrainY, artifact.knnK || 5, false);
+      return {
+        prediction: Math.round(out.prediction * 1000) / 1000,
+        explanation: `Distance-weighted ${artifact.knnK || 5}-NN local regression interpolation: y = ${out.prediction.toFixed(3)}.`,
+      };
+    }
     if (algorithm === 'random_forest' && artifact.forestTrees && artifact.forestTrees.length > 0) {
       const preds = artifact.forestTrees.map((t) => Number(predictTree(t, normX)));
       const avg = preds.reduce((a, b) => a + b, 0) / preds.length;

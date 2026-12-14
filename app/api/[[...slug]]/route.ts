@@ -159,6 +159,8 @@ async function dispatch(
   } else if (s0 === 'settings' && slug.length === 1) {
     if (method === 'GET') response = await settings.GET(req);
     else if (method === 'PUT') response = await settings.PUT(req);
+  } else if (s0 === 'settings' && s1 === 'verify-pin' && slug.length === 2 && method === 'POST') {
+    response = await settings.verifyPin(req);
 
   // Stats routes (static 'run' before [id])
   } else if (s0 === 'stats' && s1 === 'run' && slug.length === 2 && method === 'POST') {

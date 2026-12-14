@@ -32,12 +32,22 @@ function sanitizePdfText(input: unknown): string {
     .replace(/η/g, 'eta')
     .replace(/σ/g, 'sigma')
     .replace(/μ/g, 'mu')
+    .replace(/π/g, 'pi')
+    .replace(/ρ/g, 'rho')
+    .replace(/τ/g, 'tau')
     .replace(/χ/g, 'chi')
+    .replace(/±/g, '+/-')
+    .replace(/×/g, 'x')
+    .replace(/÷/g, '/')
+    .replace(/°/g, ' deg')
+    .replace(/•/g, '*')
     .replace(/≥/g, '>=')
     .replace(/≤/g, '<=')
     .replace(/≠/g, '!=')
     .replace(/≈/g, '~=')
     .replace(/−/g, '-')
+    .replace(/–/g, '-')
+    .replace(/—/g, '--')
     .replace(/→/g, '->')
     .replace(/←/g, '<-')
     .replace(/↑/g, '^')
@@ -479,17 +489,13 @@ export async function exportPublicationPdf(payload: PdfExportPayload) {
     curY += kwLines.length * 4.5 + 5;
   }
 
-  // Reserve a clean Summary Front-Matter Inventory page/section (Abbreviations + Overview)
+  // Reserve a blank front-matter page for TOC/LOT/LOF and begin Chapter 1 on a fresh page
+  let tocInsertPage = pdf.getNumberOfPages();
   if (show('tableOfContents')) {
-    drawHeading('List of Figures, Tables & Abbreviations', 1);
-    drawParagraphs(
-      `Included Figures (${figures.length}): ${figures.map((f) => `Fig. ${f.figureNumber} (${f.title})`).join('; ') || 'None'}.`,
-      8.5
-    );
-    drawParagraphs(
-      'Abbreviations: AUC — Area Under the ROC Curve; CI — Confidence Interval; FPR — False Positive Rate; IQR — Interquartile Range; KDE — Kernel Density Estimation; ML — Machine Learning; OLS — Ordinary Least Squares; PCA — Principal Component Analysis; SD — Standard Deviation; SEM — Standard Error of the Mean; TPR — True Positive Rate.',
-      8.5
-    );
+    pdf.addPage();
+    tocInsertPage = pdf.getNumberOfPages();
+    pdf.addPage();
+    curY = topY;
   }
 
   // ==================== CHAPTER 1: INTRODUCTION ====================
@@ -576,14 +582,36 @@ export async function exportPublicationPdf(payload: PdfExportPayload) {
           ? `t = ${Number(r.tStatistic).toFixed(3)}`
           : isNum(r.fStatistic)
           ? `F = ${Number(r.fStatistic).toFixed(3)}`
+          : isNum(r.uStatistic)
+          ? `U = ${Number(r.uStatistic).toFixed(2)}`
+          : isNum(r.wStatistic)
+          ? `W = ${Number(r.wStatistic).toFixed(2)}`
+          : isNum(r.hStatistic)
+          ? `H = ${Number(r.hStatistic).toFixed(3)}`
+          : isNum(r.chiSquare)
+          ? `chi2 = ${Number(r.chiSquare).toFixed(3)}`
+          : isNum(r.rho)
+          ? `rho = ${Number(r.rho).toFixed(3)}`
           : isNum(r.coefficient)
           ? `r = ${Number(r.coefficient).toFixed(3)}`
+          : isNum(r.r)
+          ? `r = ${Number(r.r).toFixed(3)}`
+          : isNum(r.rSquared)
+          ? `R^2 = ${Number(r.rSquared).toFixed(3)}`
           : '—';
         const pStr = isNum(r.pValue) ? (r.pValue < 0.001 ? '< 0.001' : Number(r.pValue).toFixed(4)) : '—';
         const effStr = isNum(r.cohensD)
           ? `d = ${Number(r.cohensD).toFixed(3)}`
+          : isNum(r.etaSquared)
+          ? `eta2 = ${Number(r.etaSquared).toFixed(3)}`
+          : isNum(r.cramersV)
+          ? `V = ${Number(r.cramersV).toFixed(3)}`
+          : isNum(r.oddsRatio)
+          ? `OR = ${Number(r.oddsRatio).toFixed(3)}`
           : isNum(r.rSquared)
           ? `R^2 = ${Number(r.rSquared).toFixed(3)}`
+          : isNum(r.rankBiserial)
+          ? `rb = ${Number(r.rankBiserial).toFixed(3)}`
           : '—';
         return [
           `5.${idx + 1}: ${a.title}`,
@@ -712,6 +740,48 @@ export async function exportPublicationPdf(payload: PdfExportPayload) {
             [maxW * 0.65, maxW * 0.35]
           );
         }
+
+        if (opts.includeMlPlots && (m.rocPng || m.cmPng)) {
+          const plotsToDraw: { src: string; caption: string }[] = [];
+          if (m.rocPng && m.rocPng.startsWith('data:image/')) {
+            plotsToDraw.push({
+              src: m.rocPng,
+              caption: `Diagnostic Performance Plot - ${m.modelName}`,
+            });
+          }
+          if (m.cmPng && m.cmPng.startsWith('data:image/')) {
+            plotsToDraw.push({
+              src: m.cmPng,
+              caption: `Confusion Matrix Heatmap - ${m.modelName}`,
+            });
+          }
+          const imgW = plotsToDraw.length === 2 ? Math.min(82, (maxW - 8) / 2) : Math.min(130, maxW * 0.72);
+          const imgH = imgW * 0.74;
+          ensureSpace(imgH + 16);
+          const startY = curY;
+          plotsToDraw.forEach((pl, pIdx) => {
+            const x = plotsToDraw.length === 2 ? marginX + pIdx * (imgW + 8) : marginX + (maxW - imgW) / 2;
+            pdf.setDrawColor(17, 17, 17);
+            pdf.setLineWidth(0.3);
+            pdf.rect(x - 1, startY - 1, imgW + 2, imgH + 2, 'S');
+            pdf.addImage(pl.src, 'PNG', x, startY, imgW, imgH);
+            lofEntries.push({
+              label: `ML Fig. 6.${m.modelIndex}.${pIdx + 1}`,
+              title: sanitizePdfText(pl.caption),
+              page: pdf.getNumberOfPages(),
+            });
+          });
+          curY = startY + imgH + 4;
+          pdf.setFont(baseFont, 'italic');
+          pdf.setFontSize(8);
+          pdf.setTextColor(55, 55, 55);
+          pdf.text(
+            sanitizePdfText(plotsToDraw.map((p) => p.caption).join('  |  ')),
+            marginX,
+            curY
+          );
+          curY += 6;
+        }
       }
     }
   }
@@ -821,6 +891,108 @@ export async function exportPublicationPdf(payload: PdfExportPayload) {
       ],
       [maxW * 0.35, maxW * 0.65]
     );
+  }
+
+  // Populate real page-numbered Table of Contents, List of Tables & List of Figures at front matter
+  if (show('tableOfContents')) {
+    const tocLinesList: { label: string; pageStr: string; bold?: boolean }[] = [
+      { label: 'TABLE OF CONTENTS', pageStr: '', bold: true },
+      ...tocEntries.map((e) => ({ label: e.title, pageStr: String(e.page) })),
+    ];
+    if (lotEntries.length > 0) {
+      tocLinesList.push({ label: 'LIST OF TABLES', pageStr: '', bold: true });
+      lotEntries.forEach((e) =>
+        tocLinesList.push({ label: `${e.label}: ${e.title}`.slice(0, 82), pageStr: String(e.page) })
+      );
+    }
+    if (lofEntries.length > 0) {
+      tocLinesList.push({ label: 'LIST OF FIGURES', pageStr: '', bold: true });
+      lofEntries.forEach((e) =>
+        tocLinesList.push({ label: `${e.label}: ${e.title}`.slice(0, 82), pageStr: String(e.page) })
+      );
+    }
+    tocLinesList.push({ label: 'ABBREVIATIONS', pageStr: '', bold: true });
+    tocLinesList.push({
+      label: 'AUC: Area Under ROC; CI: Confidence Interval; IQR: Interquartile Range; KDE: Kernel Density; ML: Machine Learning; OLS: Ordinary Least Squares.',
+      pageStr: '',
+    });
+
+    const linesPerTocPage = Math.max(20, Math.floor((bottomLimit - topY - 12) / 5.2));
+    const extraTocPages = Math.max(0, Math.ceil(tocLinesList.length / linesPerTocPage) - 1);
+    for (let i = 0; i < extraTocPages; i++) {
+      pdf.insertPage(tocInsertPage + 1);
+    }
+    if (extraTocPages > 0) {
+      tocEntries.forEach((e) => {
+        if (e.page > tocInsertPage) e.page += extraTocPages;
+      });
+      lotEntries.forEach((e) => {
+        if (e.page > tocInsertPage) e.page += extraTocPages;
+      });
+      lofEntries.forEach((e) => {
+        if (e.page > tocInsertPage) e.page += extraTocPages;
+      });
+    }
+
+    // Re-read refreshed page numbers after shift
+    const shiftedRows: { label: string; pageStr: string; bold?: boolean }[] = [
+      { label: 'TABLE OF CONTENTS', pageStr: '', bold: true },
+      ...tocEntries.map((e) => ({ label: e.title, pageStr: String(e.page) })),
+    ];
+    if (lotEntries.length > 0) {
+      shiftedRows.push({ label: 'LIST OF TABLES', pageStr: '', bold: true });
+      lotEntries.forEach((e) =>
+        shiftedRows.push({ label: `${e.label}: ${e.title}`.slice(0, 82), pageStr: String(e.page) })
+      );
+    }
+    if (lofEntries.length > 0) {
+      shiftedRows.push({ label: 'LIST OF FIGURES', pageStr: '', bold: true });
+      lofEntries.forEach((e) =>
+        shiftedRows.push({ label: `${e.label}: ${e.title}`.slice(0, 82), pageStr: String(e.page) })
+      );
+    }
+    shiftedRows.push({ label: 'ABBREVIATIONS', pageStr: '', bold: true });
+    shiftedRows.push({
+      label: 'AUC: Area Under ROC; CI: Confidence Interval; IQR: Interquartile Range; KDE: Kernel Density; ML: Machine Learning; OLS: Ordinary Least Squares.',
+      pageStr: '',
+    });
+
+    let activeTocPage = tocInsertPage;
+    pdf.setPage(activeTocPage);
+    let tocY = topY + 2;
+    shiftedRows.forEach((row) => {
+      if (tocY + 6 > bottomLimit) {
+        activeTocPage++;
+        pdf.setPage(activeTocPage);
+        tocY = topY + 2;
+      }
+      if (row.bold) {
+        tocY += 2.5;
+        pdf.setFont(baseFont, 'bold');
+        pdf.setFontSize(10);
+        pdf.setTextColor(17, 17, 17);
+        pdf.text(sanitizePdfText(row.label), marginX, tocY);
+        pdf.setDrawColor(17, 17, 17);
+        pdf.setLineWidth(0.35);
+        pdf.line(marginX, tocY + 1.4, pageW - marginX, tocY + 1.4);
+        tocY += 5.5;
+      } else if (!row.pageStr) {
+        pdf.setFont(baseFont, 'normal');
+        pdf.setFontSize(8.2);
+        pdf.setTextColor(55, 55, 55);
+        const wrapped = pdf.splitTextToSize(sanitizePdfText(row.label), maxW);
+        pdf.text(wrapped, marginX, tocY);
+        tocY += wrapped.length * 4.2 + 2;
+      } else {
+        pdf.setFont(baseFont, 'normal');
+        pdf.setFontSize(8.8);
+        pdf.setTextColor(30, 30, 30);
+        const clipped = sanitizePdfText(row.label).slice(0, 78);
+        pdf.text(clipped, marginX + 2, tocY);
+        pdf.text(`p. ${row.pageStr}`, pageW - marginX, tocY, { align: 'right' });
+        tocY += 4.9;
+      }
+    });
   }
 
   // Stamp consistent running headers & page numbers across EVERY page

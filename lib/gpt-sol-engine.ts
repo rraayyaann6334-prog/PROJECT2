@@ -1,6 +1,13 @@
 import OpenAI from 'openai';
 import prisma from '@/lib/db';
-import { getOpenAIConfig, RuntimeAIConfigOverrides } from '@/lib/scientific-inference';
+import {
+  checkOllamaStatus,
+  generateOfflineScientificInsight,
+  getOpenAIConfig,
+  getProviderCredentials,
+  queryLocalOllama,
+  RuntimeAIConfigOverrides,
+} from '@/lib/scientific-inference';
 import { OperatingMode, QueryRoute, RoutingDecision } from '@/lib/ai-router';
 import { searchDocumentsHybrid, RetrievedDocumentPassage } from '@/lib/document-engine';
 import {
@@ -171,22 +178,45 @@ function buildChatCompletionTools(hasDataset: boolean, hasDocuments: boolean): O
 async function gatherProjectSnapshot(projectId?: string | null, datasetId?: string | null) {
   if (!projectId) return null;
 
-  const project = await prisma.project.findUnique({
+  const projectBase = await prisma.project.findUnique({
     where: { id: projectId },
     include: {
       datasets: { orderBy: { createdAt: 'desc' } },
-      analyses: { orderBy: { createdAt: 'desc' }, take: 6 },
-      mlModels: { orderBy: { createdAt: 'desc' }, take: 5 },
-      figures: { orderBy: { updatedAt: 'desc' }, take: 6 },
       reports: { orderBy: { updatedAt: 'desc' }, take: 3 },
       documents: { orderBy: { createdAt: 'desc' }, take: 10 },
     },
   });
 
-  if (!project) return null;
+  if (!projectBase) return null;
 
   const activeDs =
-    (datasetId ? project.datasets.find((d) => d.id === datasetId) : null) || project.datasets[0] || null;
+    (datasetId ? projectBase.datasets.find((d) => d.id === datasetId) : null) || projectBase.datasets[0] || null;
+  const dsScope = activeDs ? { datasetId: activeDs.id } : {};
+
+  const [analyses, mlModels, figures] = await Promise.all([
+    prisma.statisticalAnalysis.findMany({
+      where: { projectId, ...dsScope },
+      orderBy: { createdAt: 'desc' },
+      take: 6,
+    }),
+    prisma.mlModel.findMany({
+      where: { projectId, ...dsScope },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+    }),
+    prisma.scientificFigure.findMany({
+      where: { projectId, ...dsScope },
+      orderBy: { updatedAt: 'desc' },
+      take: 6,
+    }),
+  ]);
+
+  const project = {
+    ...projectBase,
+    analyses,
+    mlModels,
+    figures,
+  };
 
   return { project, activeDs };
 }
@@ -331,14 +361,14 @@ Project: "${project.title}" | Field: ${project.fieldOfStudy} | Journal: ${projec
     if (project.analyses.length > 0) {
       parts.push(
         `Saved Analyses (${project.analyses.length}): ` +
-          project.analyses.map((a) => `${a.title} (${a.analysisType})`).join('; ')
+          project.analyses.map((a: any) => `${a.title} (${a.analysisType})`).join('; ')
       );
     }
     if (project.mlModels.length > 0) {
       parts.push(
         `Saved ML Models (${project.mlModels.length}):\n` +
           project.mlModels
-            .map((m) => `- ${m.name} [${m.algorithm}, target=${m.targetColumn}]: ${m.metrics.slice(0, 350)}`)
+            .map((m: any) => `- ${m.name} [${m.algorithm}, target=${m.targetColumn}]: ${m.metrics.slice(0, 350)}`)
             .join('\n')
       );
     }
@@ -718,18 +748,18 @@ export async function streamGptSolResponse(params: RunGptSolParams): Promise<{
     datasetId,
     documentIds,
     history,
+    previousResponseId,
     configOverride,
     signal,
     onEvent,
   } = params;
-  const config = getOpenAIConfig(configOverride);
-  const { provider, apiKey, baseURL, model } = config;
-  const activeModel = model || (provider === 'groq' ? 'openai/gpt-oss-120b' : 'gpt-6.2-sol');
+  const creds = getProviderCredentials(configOverride);
+  const initialModel = creds.activeProvider === 'groq' ? creds.groq.model : creds.openai.model || 'gpt-4o-mini';
 
   onEvent({
     type: 'meta',
-    model: activeModel,
-    provider,
+    model: initialModel,
+    provider: creds.activeProvider,
     mode: routing.mode,
     route: routing.route,
     reason: routing.reason,
@@ -787,7 +817,7 @@ export async function streamGptSolResponse(params: RunGptSolParams): Promise<{
     if (/\b(confusion matrix|roc|auc|model|logistic|random forest|compare|accuracy|suitable)\b/i.test(prompt)) {
       const savedOrTrained = await evaluateOrTrainMlTool({
         projectId,
-        datasetId: datasetId || undefined,
+        datasetId: projectSnapshot?.activeDs?.id || datasetId || undefined,
         action:
           /\bcompare|benchmark|most suitable\b/i.test(prompt)
             ? 'benchmark_models'
@@ -808,256 +838,466 @@ export async function streamGptSolResponse(params: RunGptSolParams): Promise<{
 
   sources.forEach((s) => onEvent({ type: 'citation', citation: s }));
 
-  if (!apiKey) {
-    const errMsg =
-      'AI API key is missing. Configure GROQ_API_KEY (or OPENAI_API_KEY) in .env or Settings.';
-    onEvent({
-      type: 'error',
-      status: 401,
-      code: 'api_key_missing',
-      message: errMsg,
-      localResults: { retrievedPassages, precomputedTools, sources },
-    });
-    throw new Error(errMsg);
-  }
-
-  const instructions = buildInstructions({
-    routing,
-    projectSnapshot,
-    retrievedPassages,
-    precomputedTools,
-    providerLabel: provider === 'groq' ? 'Groq Cloud AI' : 'OpenAI',
-    modelId: activeModel,
-  });
-
   const hasDataset = Boolean(projectSnapshot?.activeDs);
   const hasDocuments = Boolean(projectSnapshot?.project.documents?.length || (documentIds && documentIds.length > 0));
 
-  try {
-    // Primary Groq Cloud Execution Path
-    if (provider === 'groq') {
-      return await runGroqStreamingChat({
-        apiKey,
-        baseURL: baseURL || 'https://api.groq.com/openai/v1',
-        primaryModel: activeModel,
-        prompt,
+  const providerOrder: Array<'groq' | 'openai'> =
+    creds.activeProvider === 'openai' ? ['openai', 'groq'] : ['groq', 'openai'];
+
+  let lastProviderErr: any = null;
+
+  for (const prov of providerOrder) {
+    if (prov === 'groq' && creds.groq.apiKey) {
+      const instructions = buildInstructions({
         routing,
-        instructions,
-        history,
-        hasDataset,
-        hasDocuments,
-        projectId,
-        datasetId,
-        documentIds,
+        projectSnapshot,
+        retrievedPassages,
         precomputedTools,
-        sources,
-        signal,
-        onEvent,
+        providerLabel: 'Groq Cloud AI',
+        modelId: creds.groq.model,
       });
-    }
-
-    // Optional OpenAI Responses API Path
-    const openai = new OpenAI({
-      apiKey,
-      baseURL,
-      timeout: 45000,
-      maxRetries: 2,
-    });
-
-    const tools: OpenAI.Responses.Tool[] = [];
-    if (routing.useWebSearch) {
-      tools.push({ type: 'web_search' });
-    }
-    if (routing.mode === 'researchmate') {
-      tools.push(...buildResponsesTools(hasDataset, hasDocuments));
-    }
-
-    const inputMessages: OpenAI.Responses.ResponseInputItem[] = [];
-    for (const msg of history.slice(-14)) {
-      inputMessages.push({
-        role: msg.role,
-        content: msg.content,
+      onEvent({
+        type: 'meta',
+        model: creds.groq.model,
+        provider: 'groq',
+        mode: routing.mode,
+        route: routing.route,
+        reason: routing.reason,
       });
-    }
-    inputMessages.push({ role: 'user', content: prompt });
-
-    let fullText = '';
-    let lastResponseId: string | null = null;
-    let currentInput: OpenAI.Responses.ResponseInput = inputMessages;
-    let chainPrevId: string | undefined = undefined;
-
-    for (let round = 0; round < 3; round++) {
-      if (routing.useWebSearch && round === 0) {
-        onEvent({ type: 'status', phase: 'web_search', message: 'Executing live OpenAI Web Search...' });
-      } else if (round === 0) {
-        onEvent({ type: 'status', phase: 'reasoning', message: `Reasoning with ${activeModel} (effort: medium)...` });
-      }
-
-      const stream: AsyncIterable<OpenAI.Responses.ResponseStreamEvent> = (await openai.responses.create(
-        {
-          model: activeModel,
+      try {
+        return await runGroqStreamingChat({
+          apiKey: creds.groq.apiKey,
+          baseURL: creds.groq.baseURL || 'https://api.groq.com/openai/v1',
+          primaryModel: creds.groq.model,
+          prompt,
+          routing,
           instructions,
-          input: currentInput,
-          ...(chainPrevId ? { previous_response_id: chainPrevId as string } : {}),
-          reasoning: { effort: 'medium' },
-          ...(tools.length > 0 ? { tools } : {}),
-          ...(routing.useWebSearch ? { include: ['web_search_call.action.sources'] } : {}),
-          stream: true,
-        },
-        { signal }
-      )) as unknown as AsyncIterable<OpenAI.Responses.ResponseStreamEvent>;
-
-      let completedResponse: OpenAI.Responses.Response | null = null;
-
-      for await (const event of stream) {
-        if (event.type === 'response.web_search_call.in_progress') {
-          onEvent({ type: 'status', phase: 'web_search', message: 'Searching the web...' });
-        } else if (event.type === 'response.web_search_call.searching') {
-          onEvent({ type: 'status', phase: 'web_search', message: 'Analyzing web sources...' });
-        } else if (event.type === 'response.web_search_call.completed') {
-          onEvent({ type: 'status', phase: 'reasoning', message: 'Synthesizing cited web findings...' });
-        } else if (event.type === 'response.output_text.delta') {
-          fullText += event.delta;
-          onEvent({ type: 'delta', delta: event.delta });
-        } else if (event.type === 'response.output_text.annotation.added') {
-          const ann = event.annotation as any;
-          if (ann && ann.type === 'url_citation' && ann.url) {
-            const cit: SourceCitation = {
-              kind: 'web',
-              title: ann.title || ann.url,
-              url: ann.url,
-            };
-            if (!sources.some((s) => s.url === cit.url)) {
-              sources.push(cit);
-              onEvent({ type: 'citation', citation: cit });
-            }
-          }
-        } else if (event.type === 'response.completed') {
-          completedResponse = event.response;
-          lastResponseId = event.response.id;
-        } else if (event.type === 'response.failed') {
-          throw new Error(event.response.error?.message || 'OpenAI Responses API execution failed');
+          history,
+          hasDataset,
+          hasDocuments,
+          projectId,
+          datasetId: projectSnapshot?.activeDs?.id || datasetId,
+          documentIds,
+          precomputedTools,
+          sources,
+          signal,
+          onEvent,
+        });
+      } catch (err: any) {
+        if (signal?.aborted || err?.name === 'AbortError') {
+          onEvent({ type: 'done', aborted: true, responseId: null, model: creds.groq.model, provider: 'groq', routeUsed: routing.route, sources });
+          return { fullText: '', responseId: null, model: creds.groq.model, provider: 'groq', sources, toolExecutions: precomputedTools, routeUsed: routing.route };
         }
+        lastProviderErr = err;
+        onEvent({ type: 'status', phase: 'reasoning', message: 'Groq unavailable, checking failover provider...' });
       }
+    }
 
-      if (!completedResponse) break;
+    if (prov === 'openai' && creds.openai.apiKey) {
+      const activeOpenAiModel = creds.openai.model || 'gpt-4o-mini';
+      const instructions = buildInstructions({
+        routing,
+        projectSnapshot,
+        retrievedPassages,
+        precomputedTools,
+        providerLabel: 'OpenAI',
+        modelId: activeOpenAiModel,
+      });
+      onEvent({
+        type: 'meta',
+        model: activeOpenAiModel,
+        provider: 'openai',
+        mode: routing.mode,
+        route: routing.route,
+        reason: routing.reason,
+      });
+      try {
+        const openai = new OpenAI({
+          apiKey: creds.openai.apiKey,
+          baseURL: creds.openai.baseURL,
+          timeout: 45000,
+          maxRetries: 1,
+        });
 
-      for (const item of completedResponse.output || []) {
-        if ((item as any).type === 'web_search_call') {
-          const wsSources = (item as any).action?.sources;
-          if (Array.isArray(wsSources)) {
-            for (const ws of wsSources) {
-              if (ws?.url && !sources.some((s) => s.url === ws.url)) {
+        const tools: OpenAI.Responses.Tool[] = [];
+        if (routing.useWebSearch) {
+          tools.push({ type: 'web_search' });
+        }
+        if (routing.mode === 'researchmate') {
+          tools.push(...buildResponsesTools(hasDataset, hasDocuments));
+        }
+
+        const inputMessages: OpenAI.Responses.ResponseInputItem[] = [];
+        for (const msg of history.slice(-14)) {
+          inputMessages.push({
+            role: msg.role,
+            content: msg.content,
+          });
+        }
+        inputMessages.push({ role: 'user', content: prompt });
+
+        const supportsReasoning = /^(o[134]|gpt-5)/i.test(activeOpenAiModel);
+        let fullText = '';
+        let lastResponseId: string | null = null;
+        let currentInput: OpenAI.Responses.ResponseInput = inputMessages;
+        let chainPrevId: string | undefined =
+          typeof previousResponseId === 'string' && previousResponseId.startsWith('resp_')
+            ? previousResponseId
+            : undefined;
+
+        for (let round = 0; round < 3; round++) {
+          if (routing.useWebSearch && round === 0) {
+            onEvent({ type: 'status', phase: 'web_search', message: 'Executing live OpenAI Web Search...' });
+          } else if (round === 0) {
+            onEvent({ type: 'status', phase: 'reasoning', message: `Generating response with ${activeOpenAiModel}...` });
+          }
+
+          const stream: AsyncIterable<OpenAI.Responses.ResponseStreamEvent> = (await openai.responses.create(
+            {
+              model: activeOpenAiModel,
+              instructions,
+              input: currentInput,
+              ...(chainPrevId ? { previous_response_id: chainPrevId } : {}),
+              ...(supportsReasoning ? { reasoning: { effort: 'medium' } } : {}),
+              ...(tools.length > 0 ? { tools } : {}),
+              ...(routing.useWebSearch ? { include: ['web_search_call.action.sources'] } : {}),
+              stream: true,
+            },
+            { signal }
+          )) as unknown as AsyncIterable<OpenAI.Responses.ResponseStreamEvent>;
+
+          let completedResponse: OpenAI.Responses.Response | null = null;
+
+          for await (const event of stream) {
+            if (event.type === 'response.web_search_call.in_progress') {
+              onEvent({ type: 'status', phase: 'web_search', message: 'Searching the web...' });
+            } else if (event.type === 'response.web_search_call.searching') {
+              onEvent({ type: 'status', phase: 'web_search', message: 'Analyzing web sources...' });
+            } else if (event.type === 'response.web_search_call.completed') {
+              onEvent({ type: 'status', phase: 'reasoning', message: 'Synthesizing cited web findings...' });
+            } else if (event.type === 'response.output_text.delta') {
+              fullText += event.delta;
+              onEvent({ type: 'delta', delta: event.delta });
+            } else if (event.type === 'response.output_text.annotation.added') {
+              const ann = event.annotation as any;
+              if (ann && ann.type === 'url_citation' && ann.url) {
                 const cit: SourceCitation = {
                   kind: 'web',
-                  title: ws.title || ws.url,
-                  url: ws.url,
-                  publishedDate: ws.published_date || undefined,
+                  title: ann.title || ann.url,
+                  url: ann.url,
                 };
-                sources.push(cit);
-                onEvent({ type: 'citation', citation: cit });
+                if (!sources.some((s) => s.url === cit.url)) {
+                  sources.push(cit);
+                  onEvent({ type: 'citation', citation: cit });
+                }
+              }
+            } else if (event.type === 'response.completed') {
+              completedResponse = event.response;
+              lastResponseId = event.response.id;
+            } else if (event.type === 'response.failed') {
+              throw new Error(event.response.error?.message || 'OpenAI Responses API execution failed');
+            }
+          }
+
+          if (!completedResponse) break;
+
+          for (const item of completedResponse.output || []) {
+            if ((item as any).type === 'web_search_call') {
+              const wsSources = (item as any).action?.sources;
+              if (Array.isArray(wsSources)) {
+                for (const ws of wsSources) {
+                  if (ws?.url && !sources.some((s) => s.url === ws.url)) {
+                    const cit: SourceCitation = {
+                      kind: 'web',
+                      title: ws.title || ws.url,
+                      url: ws.url,
+                      publishedDate: ws.published_date || undefined,
+                    };
+                    sources.push(cit);
+                    onEvent({ type: 'citation', citation: cit });
+                  }
+                }
               }
             }
           }
+
+          const fnCalls = (completedResponse.output || []).filter(
+            (item): item is OpenAI.Responses.ResponseFunctionToolCall => item.type === 'function_call'
+          );
+
+          if (fnCalls.length === 0) break;
+
+          const fnOutputs: OpenAI.Responses.ResponseInputItem.FunctionCallOutput[] = [];
+          for (const call of fnCalls) {
+            let args: Record<string, any> = {};
+            try {
+              args = call.arguments ? JSON.parse(call.arguments) : {};
+            } catch {}
+
+            let outputObj: any;
+            try {
+              outputObj = await executeResearchMateToolCall({
+                name: call.name,
+                args,
+                prompt,
+                projectId,
+                datasetId: projectSnapshot?.activeDs?.id || datasetId,
+                documentIds,
+                precomputedTools,
+                onEvent,
+              });
+            } catch (toolErr: any) {
+              outputObj = { error: toolErr.message || 'Tool execution error' };
+            }
+
+            fnOutputs.push({
+              type: 'function_call_output',
+              call_id: call.call_id,
+              output: JSON.stringify(outputObj),
+            });
+          }
+
+          chainPrevId = completedResponse.id;
+          currentInput = fnOutputs;
         }
-      }
 
-      const fnCalls = (completedResponse.output || []).filter(
-        (item): item is OpenAI.Responses.ResponseFunctionToolCall => item.type === 'function_call'
-      );
-
-      if (fnCalls.length === 0) break;
-
-      const fnOutputs: OpenAI.Responses.ResponseInputItem.FunctionCallOutput[] = [];
-      for (const call of fnCalls) {
-        let args: Record<string, any> = {};
-        try {
-          args = call.arguments ? JSON.parse(call.arguments) : {};
-        } catch {}
-
-        let outputObj: any;
-        try {
-          outputObj = await executeResearchMateToolCall({
-            name: call.name,
-            args,
-            prompt,
-            projectId,
-            datasetId,
-            documentIds,
-            precomputedTools,
-            onEvent,
-          });
-        } catch (toolErr: any) {
-          outputObj = { error: toolErr.message || 'Tool execution error' };
+        if (!fullText.trim()) {
+          throw new Error(`OpenAI model ${activeOpenAiModel} returned empty output.`);
         }
 
-        fnOutputs.push({
-          type: 'function_call_output',
-          call_id: call.call_id,
-          output: JSON.stringify(outputObj),
+        onEvent({
+          type: 'done',
+          responseId: lastResponseId,
+          model: activeOpenAiModel,
+          provider: 'openai_responses',
+          routeUsed: routing.route,
+          sources,
         });
-      }
 
-      chainPrevId = completedResponse.id;
-      currentInput = fnOutputs;
+        return {
+          fullText,
+          responseId: lastResponseId,
+          model: activeOpenAiModel,
+          provider: 'openai_responses',
+          sources,
+          toolExecutions: precomputedTools,
+          routeUsed: routing.route,
+        };
+      } catch (err: any) {
+        if (signal?.aborted || err?.name === 'AbortError') {
+          onEvent({ type: 'done', aborted: true, responseId: null, model: activeOpenAiModel, provider: 'openai', routeUsed: routing.route, sources });
+          return { fullText: '', responseId: null, model: activeOpenAiModel, provider: 'openai', sources, toolExecutions: precomputedTools, routeUsed: routing.route };
+        }
+        lastProviderErr = err;
+        onEvent({ type: 'status', phase: 'reasoning', message: 'OpenAI unavailable, checking next fallback...' });
+      }
+    }
+  }
+
+  // Fallback Stage 3: Local Ollama (if reachable)
+  try {
+    let ollamaEndpoint = 'http://localhost:11434';
+    let ollamaModel = 'llama3';
+    try {
+      const settings = await prisma.systemSettings.findUnique({ where: { id: 'system_settings' } });
+      if (settings?.ollamaEndpoint) ollamaEndpoint = settings.ollamaEndpoint;
+      if (settings?.ollamaModel) ollamaModel = settings.ollamaModel;
+    } catch {}
+    const isLocalOllamaUrl = ollamaEndpoint.includes('localhost') || ollamaEndpoint.includes('127.0.0.1');
+    if (!(process.env.VERCEL === '1' && isLocalOllamaUrl)) {
+      const ollamaStatus = await checkOllamaStatus(ollamaEndpoint);
+      if (ollamaStatus.online) {
+        const chosenModel = ollamaStatus.models.some((m) => m.name === ollamaModel)
+          ? ollamaModel
+          : ollamaStatus.models[0]?.name || ollamaModel;
+        onEvent({
+          type: 'meta',
+          model: chosenModel,
+          provider: 'local_ollama',
+          mode: routing.mode,
+          route: routing.route,
+          reason: routing.reason,
+        });
+        onEvent({ type: 'status', phase: 'reasoning', message: `Failover: generating response via local Ollama (${chosenModel})...` });
+        const sysInst = buildInstructions({
+          routing,
+          projectSnapshot,
+          retrievedPassages,
+          precomputedTools,
+          providerLabel: 'Local Ollama',
+          modelId: chosenModel,
+        });
+        const ollamaText = await queryLocalOllama(ollamaEndpoint, chosenModel, prompt, sysInst);
+        if (ollamaText.trim()) {
+          onEvent({ type: 'delta', delta: ollamaText });
+          onEvent({
+            type: 'done',
+            responseId: null,
+            model: chosenModel,
+            provider: 'local_ollama',
+            routeUsed: routing.route,
+            sources,
+          });
+          return {
+            fullText: ollamaText,
+            responseId: null,
+            model: chosenModel,
+            provider: 'local_ollama',
+            sources,
+            toolExecutions: precomputedTools,
+            routeUsed: routing.route,
+          };
+        }
+      }
+    }
+  } catch (ollamaErr: any) {
+    lastProviderErr = ollamaErr;
+  }
+
+  // Fallback Stage 4: Deterministic Local Scientific Engine (strictly from real DB/tool data)
+  if (projectSnapshot || retrievedPassages.length > 0 || precomputedTools.length > 0) {
+    const activeDs = projectSnapshot?.activeDs;
+    let parsedCols: any[] = [];
+    if (activeDs?.columnsMetadata) {
+      try {
+        parsedCols = JSON.parse(activeDs.columnsMetadata);
+      } catch {}
+    }
+    const parseJsonSafe = <T,>(raw: any, fallback: T): T => {
+      if (!raw) return fallback;
+      try {
+        return typeof raw === 'string' ? JSON.parse(raw) : raw;
+      } catch {
+        return fallback;
+      }
+    };
+
+    const offlineParts: string[] = [];
+    if (lastProviderErr) {
+      offlineParts.push(
+        `> *External LLM provider unavailable (${String(lastProviderErr?.message || 'error').slice(0, 140)}). Falling back to verified local ResearchMate records.*`
+      );
+    }
+    if (retrievedPassages.length > 0) {
+      offlineParts.push(
+        `### Retrieved Document Passages\n` +
+          retrievedPassages
+            .slice(0, 5)
+            .map((p) => `- **${p.citationLabel}** (Score: ${p.score})\n  > ${p.content.slice(0, 420).replace(/\n+/g, ' ')}`)
+            .join('\n')
+      );
+    }
+    if (precomputedTools.length > 0) {
+      offlineParts.push(
+        `### Verified Dataset Calculations\n` +
+          precomputedTools.map((t) => `- **${t.tool}**: ${t.summary}`).join('\n')
+      );
     }
 
+    const deterministicReply = generateOfflineScientificInsight(prompt, {
+      projectId: projectSnapshot?.project.id,
+      projectName: projectSnapshot?.project.title,
+      fieldOfStudy: projectSnapshot?.project.fieldOfStudy,
+      targetJournal: projectSnapshot?.project.targetJournal,
+      projectDescription: projectSnapshot?.project.description || undefined,
+      datasetId: activeDs?.id,
+      datasetName: activeDs?.name,
+      rowCount: activeDs?.rowCount,
+      columnCount: activeDs?.columnCount,
+      columns: parsedCols,
+      analyses: projectSnapshot?.project.analyses?.map((a: any) => {
+        const resObj = parseJsonSafe<Record<string, any>>(a.results, {});
+        return {
+          id: a.id,
+          title: a.title,
+          testType: a.analysisType,
+          statistic: resObj?.tStatistic ?? resObj?.fStatistic ?? resObj?.uStatistic ?? resObj?.chiSquare,
+          pValue: resObj?.pValue,
+          significant: resObj?.significant,
+          apaString: resObj?.apaString,
+          interpretation: a.interpretation || undefined,
+        };
+      }),
+      mlModels: projectSnapshot?.project.mlModels?.map((m: any) => {
+        const met = parseJsonSafe<Record<string, any>>(m.metrics, {});
+        const fi = parseJsonSafe<any[]>(m.featureImportance, []);
+        const feats = parseJsonSafe<string[]>(m.features, []);
+        return {
+          id: m.id,
+          name: m.name || m.algorithm,
+          algorithm: m.algorithm,
+          taskType: m.taskType,
+          targetColumn: m.targetColumn || undefined,
+          features: feats,
+          metrics: met,
+          confusionMatrix: met?.confusionMatrix,
+          rocAuc: met?.rocAuc,
+          featureImportance: fi,
+        };
+      }),
+      savedFigures: projectSnapshot?.project.figures?.map((f: any) => ({
+        id: f.id,
+        title: f.title,
+        chartType: f.chartType,
+        journalPreset: f.journalPreset,
+        colorPalette: f.colorPalette || 'grayscale',
+        columnMappings: parseJsonSafe<Record<string, any>>(f.columnMappings, {}),
+      })),
+    });
+
+    offlineParts.push(deterministicReply);
+    const offlineText = offlineParts.join('\n\n');
+
+    onEvent({
+      type: 'meta',
+      model: 'researchmate-local-engine',
+      provider: 'offline_scientific_engine',
+      mode: routing.mode,
+      route: routing.route,
+      reason: routing.reason,
+    });
+    onEvent({ type: 'delta', delta: offlineText });
     onEvent({
       type: 'done',
-      responseId: lastResponseId,
-      model: activeModel,
-      provider: 'openai_responses',
+      responseId: null,
+      model: 'researchmate-local-engine',
+      provider: 'offline_scientific_engine',
       routeUsed: routing.route,
       sources,
     });
 
     return {
-      fullText,
-      responseId: lastResponseId,
-      model: activeModel,
-      provider: 'openai_responses',
+      fullText: offlineText,
+      responseId: null,
+      model: 'researchmate-local-engine',
+      provider: 'offline_scientific_engine',
       sources,
       toolExecutions: precomputedTools,
       routeUsed: routing.route,
     };
-  } catch (err: any) {
-    const isAborted = signal?.aborted || err?.name === 'AbortError';
-    if (isAborted) {
-      onEvent({
-        type: 'done',
-        aborted: true,
-        responseId: null,
-        model: activeModel,
-        provider,
-        routeUsed: routing.route,
-        sources,
-      });
-      return {
-        fullText: '',
-        responseId: null,
-        model: activeModel,
-        provider,
-        sources,
-        toolExecutions: precomputedTools,
-        routeUsed: routing.route,
-      };
-    }
-
-    const code = err?.code || (err?.status === 429 ? 'rate_limit_or_quota' : err?.status === 401 ? 'invalid_api_key' : 'ai_provider_error');
-    const resolvedStatus =
-      err?.status ||
-      (code === 'credit_balance_exhausted' || code === 'insufficient_quota' ? 402 : code === 'invalid_api_key' ? 401 : 500);
-    onEvent({
-      type: 'error',
-      status: resolvedStatus,
-      code,
-      model: activeModel,
-      message: err?.message || 'AI execution failed',
-      localResults: { retrievedPassages, precomputedTools, sources },
-    });
-    if (err && typeof err === 'object' && !err.status) {
-      err.status = resolvedStatus;
-    }
-    throw err;
   }
+
+  const errMsg =
+    lastProviderErr?.message ||
+    'No AI provider is available (configure GROQ_API_KEY or OPENAI_API_KEY in .env / Settings, or run local Ollama).';
+  const code =
+    lastProviderErr?.code ||
+    (lastProviderErr?.status === 429
+      ? 'rate_limit_or_quota'
+      : lastProviderErr?.status === 401
+      ? 'invalid_api_key'
+      : 'api_key_missing');
+  const resolvedStatus = lastProviderErr?.status || 401;
+  onEvent({
+    type: 'error',
+    status: resolvedStatus,
+    code,
+    model: initialModel,
+    message: errMsg,
+    localResults: { retrievedPassages, precomputedTools, sources },
+  });
+  const thrown: any = new Error(errMsg);
+  thrown.status = resolvedStatus;
+  thrown.code = code;
+  throw thrown;
 }

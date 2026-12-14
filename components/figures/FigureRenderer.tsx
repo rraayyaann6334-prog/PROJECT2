@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useId, useMemo } from 'react';
 import {
   computeFigureGeometry,
   ScientificFigureConfig,
@@ -30,6 +30,7 @@ export default function FigureRenderer({
   svgRef,
   figureId,
 }: FigureRendererProps) {
+  const svgUid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const width = config.width || 620;
   const height = config.height || 420;
 
@@ -136,8 +137,12 @@ export default function FigureRenderer({
 
         <g transform={`translate(${margin.left}, ${margin.top})`}>
           {/* Axes Frame */}
-          <line x1={0} y1={innerHeight} x2={innerWidth} y2={innerHeight} stroke="#111111" strokeWidth={preset.lineWidth} />
-          <line x1={0} y1={0} x2={0} y2={innerHeight} stroke="#111111" strokeWidth={preset.lineWidth} />
+          {c.type !== 'pie_chart' && (
+            <>
+              <line x1={0} y1={innerHeight} x2={innerWidth} y2={innerHeight} stroke="#111111" strokeWidth={preset.lineWidth} />
+              <line x1={0} y1={0} x2={0} y2={innerHeight} stroke="#111111" strokeWidth={preset.lineWidth} />
+            </>
+          )}
 
           {/* Faint horizontal guide grid for continuous Y scales */}
           {c.yScale?.ticks &&
@@ -439,6 +444,25 @@ export default function FigureRenderer({
                   ))}
                 </g>
               ))}
+              {c.curves?.length > 0 && (
+                <g transform="translate(10, 6)">
+                  <rect
+                    width={Math.min(185, Math.max(110, innerWidth - 20))}
+                    height={10 + c.curves.length * 14}
+                    fill="#FFFFFF"
+                    fillOpacity={0.94}
+                    stroke="#DCDCD6"
+                  />
+                  {c.curves.map((crv: any, idx: number) => (
+                    <g key={crv.group} transform={`translate(8, ${12 + idx * 14})`}>
+                      <line x1={0} y1={0} x2={14} y2={0} stroke={crv.color} strokeWidth={2.2} />
+                      <text x={18} y={3} fontSize={7.8} fontWeight="bold" fill="#111111">
+                        {String(crv.group).slice(0, 14)} (n={crv.nInitial}, ev={crv.events})
+                      </text>
+                    </g>
+                  ))}
+                </g>
+              )}
             </>
           )}
 
@@ -605,13 +629,13 @@ export default function FigureRenderer({
               {/* Correlation Colorbar Legend */}
               <g transform={`translate(${innerWidth + 12}, 0)`}>
                 <defs>
-                  <linearGradient id="corrScale" x1="0" y1="0" x2="0" y2="1">
+                  <linearGradient id={`corrScale_${svgUid}`} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor={isGrayscale ? 'rgba(10, 10, 10, 0.88)' : 'rgba(39, 201, 138, 0.9)'} />
                     <stop offset="50%" stopColor="#FFFFFF" />
                     <stop offset="100%" stopColor={isGrayscale ? 'rgba(140, 140, 140, 0.45)' : 'rgba(230, 57, 70, 0.9)'} />
                   </linearGradient>
                 </defs>
-                <rect x={0} y={0} width={12} height={innerHeight} fill="url(#corrScale)" stroke="#111111" strokeWidth={0.7} />
+                <rect x={0} y={0} width={12} height={innerHeight} fill={`url(#corrScale_${svgUid})`} stroke="#111111" strokeWidth={0.7} />
                 <text x={16} y={7} fontSize={7.5} fontWeight="bold" fill="#111111">+1.0</text>
                 <text x={16} y={innerHeight / 2 + 3} fontSize={7.5} fill="#555555">0.0</text>
                 <text x={16} y={innerHeight} fontSize={7.5} fontWeight="bold" fill="#111111">-1.0</text>
@@ -649,13 +673,13 @@ export default function FigureRenderer({
               })}
               <g transform={`translate(${innerWidth + 12}, 0)`}>
                 <defs>
-                  <linearGradient id="zScale" x1="0" y1="0" x2="0" y2="1">
+                  <linearGradient id={`zScale_${svgUid}`} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor={isGrayscale ? 'rgba(10, 10, 10, 0.88)' : 'rgba(39, 201, 138, 0.9)'} />
                     <stop offset="50%" stopColor="#FFFFFF" />
                     <stop offset="100%" stopColor={isGrayscale ? 'rgba(145, 145, 145, 0.45)' : 'rgba(59, 130, 246, 0.9)'} />
                   </linearGradient>
                 </defs>
-                <rect x={0} y={0} width={12} height={innerHeight} fill="url(#zScale)" stroke="#111111" strokeWidth={0.7} />
+                <rect x={0} y={0} width={12} height={innerHeight} fill={`url(#zScale_${svgUid})`} stroke="#111111" strokeWidth={0.7} />
                 <text x={16} y={7} fontSize={7} fontWeight="bold" fill="#111111">+2.5σ</text>
                 <text x={16} y={innerHeight / 2 + 3} fontSize={7} fill="#555555">0σ</text>
                 <text x={16} y={innerHeight} fontSize={7} fontWeight="bold" fill="#111111">-2.5σ</text>
@@ -694,8 +718,9 @@ export default function FigureRenderer({
                   />
                   {c.points.length <= 45 && pt.status !== 'ns' && pt.id && (
                     <text
-                      x={c.xScale(pt.log2Fc) + 5}
-                      y={c.yScale(pt.negLogP) + 2}
+                      x={c.xScale(pt.log2Fc) > innerWidth - 78 ? c.xScale(pt.log2Fc) - 5 : c.xScale(pt.log2Fc) + 5}
+                      y={Math.max(10, Math.min(innerHeight - 6, c.yScale(pt.negLogP) + 2))}
+                      textAnchor={c.xScale(pt.log2Fc) > innerWidth - 78 ? 'end' : 'start'}
                       fontSize={7}
                       fontWeight="bold"
                       fill="#111111"
@@ -708,8 +733,92 @@ export default function FigureRenderer({
             </>
           )}
 
+          {/* 16. PIE CHART */}
+          {c.type === 'pie_chart' && (
+            <>
+              <g transform={`translate(${c.centerX}, ${c.centerY})`}>
+                {c.slices?.map((s: any, idx: number) => (
+                  <g key={idx}>
+                    <path d={s.path} fill={s.color} stroke="#FFFFFF" strokeWidth={1.6} />
+                    {s.percentage >= 5 && (
+                      <text
+                        x={s.centroidX}
+                        y={s.centroidY}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fontSize={8.5}
+                        fontWeight="bold"
+                        fill={isGrayscale && idx % 3 === 0 ? '#FFFFFF' : '#111111'}
+                      >
+                        {s.percentage.toFixed(1)}%
+                      </text>
+                    )}
+                  </g>
+                ))}
+              </g>
+              {c.slices?.length > 0 && (
+                <g transform={`translate(${Math.max(4, innerWidth - 128)}, 4)`}>
+                  <rect
+                    width={124}
+                    height={Math.min(innerHeight - 8, 8 + c.slices.slice(0, 10).length * 14)}
+                    fill="#FFFFFF"
+                    fillOpacity={0.94}
+                    stroke="#DCDCD6"
+                    strokeWidth={0.8}
+                  />
+                  {c.slices.slice(0, 10).map((s: any, idx: number) => (
+                    <g key={idx} transform={`translate(7, ${11 + idx * 14})`}>
+                      <rect x={0} y={-4} width={9} height={9} fill={s.color} stroke="#111111" strokeWidth={0.6} />
+                      <text x={13} y={3} fontSize={7.5} fontWeight="bold" fill="#111111">
+                        {String(s.label).slice(0, 11)} ({s.percentage.toFixed(1)}%)
+                      </text>
+                    </g>
+                  ))}
+                </g>
+              )}
+            </>
+          )}
+
+          {/* 17. ACTUAL VS PREDICTED PLOT */}
+          {c.type === 'actual_vs_predicted' && (
+            <>
+              {c.identityLine && (
+                <line
+                  x1={c.identityLine.x1}
+                  y1={c.identityLine.y1}
+                  x2={c.identityLine.x2}
+                  y2={c.identityLine.y2}
+                  stroke="#111111"
+                  strokeWidth={1.6}
+                  strokeDasharray="4 3"
+                />
+              )}
+              {c.points?.map((pt: any, i: number) => (
+                <circle
+                  key={i}
+                  cx={c.xScale(pt.actual)}
+                  cy={c.yScale(pt.predicted)}
+                  r={3.2}
+                  fill={palette.colors[0]}
+                  fillOpacity={0.75}
+                  stroke="#111111"
+                  strokeWidth={0.7}
+                />
+              ))}
+              <g transform="translate(10, 6)">
+                <rect width={136} height={38} fill="#FFFFFF" fillOpacity={0.94} stroke="#111111" strokeWidth={0.8} />
+                <text x={8} y={14} fontSize={8} fontWeight="bold" fill="#111111">
+                  R² = {c.r2} | RMSE = {c.rmse}
+                </text>
+                <text x={8} y={28} fontSize={7.5} fill="#555555">
+                  --- Ideal y = ŷ (n={c.n})
+                </text>
+              </g>
+            </>
+          )}
+
           {/* X-AXIS TICKS & LABEL */}
-          {c.xScale && (
+          {c.type !== 'pie_chart' && c.xScale && (
             <g transform={`translate(0, ${innerHeight})`}>
               {(c.xScale.ticks ? c.xScale.ticks(6) : c.xScale.domain?.() || []).map((tick: any, idx: number) => {
                 const xPos = c.xScale.bandwidth ? (c.xScale(tick) || 0) + c.xScale.bandwidth() / 2 : c.xScale(tick);
@@ -753,7 +862,7 @@ export default function FigureRenderer({
           )}
 
           {/* Y-AXIS TICKS & LABEL */}
-          {c.yScale && (
+          {c.type !== 'pie_chart' && c.yScale && (
             <g>
               {(c.yScale.ticks ? c.yScale.ticks(5) : c.yScale.domain?.() || []).map((tick: any, idx: number) => {
                 const yPos = c.yScale.bandwidth ? (c.yScale(tick) || 0) + c.yScale.bandwidth() / 2 : c.yScale(tick);

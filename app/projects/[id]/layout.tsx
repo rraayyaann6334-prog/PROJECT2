@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useState, Suspense } from 'react';
+import React, { useCallback, useEffect, useState, Suspense } from 'react';
 import { useParams, usePathname } from 'next/navigation';
 import ProjectSidebar from '@/components/layout/ProjectSidebar';
+import { ProjectProvider } from '@/lib/project-context';
 
 function ProjectLayoutInner({ children }: { children: React.ReactNode }) {
   const params = useParams();
@@ -12,16 +13,25 @@ function ProjectLayoutInner({ children }: { children: React.ReactNode }) {
   const [project, setProject] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
+  const refreshProject = useCallback(async () => {
+    if (!id) return null;
+    try {
+      const res = await fetch(`/api/projects/${id}`);
+      const data = await res.json();
+      if (!data.error) {
+        setProject(data);
+        return data;
+      }
+    } catch (err) {
+      console.error(err);
+    }
+    return null;
+  }, [id]);
+
   useEffect(() => {
     if (!id) return;
-    fetch(`/api/projects/${id}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (!data.error) setProject(data);
-      })
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, [id]);
+    refreshProject().finally(() => setLoading(false));
+  }, [id, refreshProject]);
 
   if (loading) {
     return (
@@ -55,7 +65,9 @@ function ProjectLayoutInner({ children }: { children: React.ReactNode }) {
           isAiWorkspace ? 'p-0' : 'p-4 sm:p-6 lg:p-10 pb-24 md:pb-8 lg:pb-10'
         }`}
       >
-        {children}
+        <ProjectProvider value={{ project, setProject, refreshProject }}>
+          {children}
+        </ProjectProvider>
       </div>
     </div>
   );

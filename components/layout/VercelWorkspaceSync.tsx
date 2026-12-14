@@ -259,10 +259,6 @@ function installFetchInterceptor() {
 }
 
 export default function VercelWorkspaceSync({ enabled }: { enabled: boolean }) {
-  if (enabled) {
-    installFetchInterceptor();
-  }
-
   useEffect(() => {
     if (enabled) {
       installFetchInterceptor();

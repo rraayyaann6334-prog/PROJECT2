@@ -23,7 +23,10 @@ export async function POST(
       return NextResponse.json({ error: 'Original dataset not found' }, { status: 404 });
     }
 
-    let rows = readDatasetFile(id);
+    let rows = readDatasetFile(id, 50000, 2500000);
+    if (!rows || rows.length === 0) {
+      return NextResponse.json({ error: 'Dataset file not found or contains zero rows' }, { status: 400 });
+    }
 
     // Apply cleaning steps sequentially
     for (const step of steps) {

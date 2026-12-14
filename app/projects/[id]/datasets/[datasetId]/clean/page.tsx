@@ -75,6 +75,7 @@ export default function DataCleaningWorkspace() {
       description = `Impute missing in "${selectedCol}" using ${imputeMethod.toUpperCase()}`;
     } else if (selectedAction === 'remove_outliers') {
       params.treatment = outlierTreatment;
+      params.rule = outlierMethod;
       params.method = outlierMethod;
       description = `${outlierTreatment === 'filter' ? 'Filter rows with' : 'Cap'} outliers (${outlierMethod.toUpperCase()}) in "${selectedCol}"`;
     } else if (selectedAction === 'scale_column') {
@@ -87,6 +88,7 @@ export default function DataCleaningWorkspace() {
       params.targetType = targetType;
       description = `Cast "${selectedCol}" data type to ${targetType.toUpperCase()}`;
     } else if (selectedAction === 'standardize_text') {
+      params.operation = textStandardizeMode;
       params.mode = textStandardizeMode;
       description = `Standardize text in "${selectedCol}" (${textStandardizeMode})`;
     } else if (selectedAction === 'filter_rows') {

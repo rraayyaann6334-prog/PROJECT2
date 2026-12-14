@@ -171,8 +171,9 @@ export async function POST(req: NextRequest) {
     }
 
     // Save user message unless regenerating existing last prompt
+    let savedUserMsg: { id: string } | null = null;
     if (!regenerate) {
-      await prisma.aiMessage.create({
+      savedUserMsg = await prisma.aiMessage.create({
         data: {
           conversationId: conversation.id,
           role: 'user',
@@ -180,15 +181,17 @@ export async function POST(req: NextRequest) {
           mode: activeMode,
           model: verifiedModel,
         },
+        select: { id: true },
       });
     }
 
-    // Load recent conversation memory for follow-ups
-    const storedHistory = await prisma.aiMessage.findMany({
+    // Load newest 24 messages in chronological order for multi-turn context
+    const storedHistoryDesc = await prisma.aiMessage.findMany({
       where: { conversationId: conversation.id },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: 24,
     });
+    const storedHistory = storedHistoryDesc.reverse();
 
     // Exclude just-appended user message from history array passed to Responses engine
     const priorHistory =
@@ -208,7 +211,7 @@ export async function POST(req: NextRequest) {
         ? prisma.document.count({
             where:
               Array.isArray(documentIds) && documentIds.length > 0
-                ? { id: { in: documentIds } }
+                ? { id: { in: documentIds }, ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}) }
                 : { projectId: effectiveProjectId! },
           })
         : Promise.resolve(0),
@@ -287,7 +290,12 @@ export async function POST(req: NextRequest) {
                 },
               });
 
-              send({ type: 'saved', messageId: savedAsst.id, conversationId: conversation!.id });
+              send({
+                type: 'saved',
+                messageId: savedAsst.id,
+                userMessageId: savedUserMsg?.id || null,
+                conversationId: conversation!.id,
+              });
             }
           } catch (err: any) {
             const errMsg = err?.message || 'OpenAI execution error';
@@ -372,6 +380,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         conversationId: conversation.id,
         messageId: savedAsst.id,
+        userMessageId: savedUserMsg?.id || null,
         response: result.fullText,
         model: result.model,
         provider: result.provider,

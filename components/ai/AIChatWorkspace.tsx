@@ -100,6 +100,8 @@ export default function AIChatWorkspace({
   const [aiStatus, setAiStatus] = useState<any>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const inFlightRef = useRef(false);
+  const pendingDatasetOverrideRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -110,9 +112,7 @@ export default function AIChatWorkspace({
       if (raw) {
         const cfg = JSON.parse(raw);
         if (cfg.aiProvider) hdrs['x-ai-provider'] = cfg.aiProvider;
-        if (cfg.groqApiKey) hdrs['x-groq-api-key'] = cfg.groqApiKey;
         if (cfg.groqModel) hdrs['x-groq-model'] = cfg.groqModel;
-        if (cfg.openaiApiKey) hdrs['x-openai-api-key'] = cfg.openaiApiKey;
         if (cfg.openaiModel) hdrs['x-openai-model'] = cfg.openaiModel;
       }
     } catch {}
@@ -176,8 +176,14 @@ export default function AIChatWorkspace({
       .then((data) => {
         if (!data.error) {
           setActiveProject(data);
-          const firstDs = data.datasets?.[0];
-          setSelectedDatasetId(firstDs?.id || '');
+          const pendingDs = pendingDatasetOverrideRef.current;
+          pendingDatasetOverrideRef.current = null;
+          if (pendingDs && data.datasets?.some((d: any) => d.id === pendingDs)) {
+            setSelectedDatasetId(pendingDs);
+          } else {
+            const firstDs = data.datasets?.[0];
+            setSelectedDatasetId(firstDs?.id || '');
+          }
         }
       })
       .catch(() => {});
@@ -202,8 +208,12 @@ export default function AIChatWorkspace({
       if (data.mode === 'general' || data.mode === 'web_search' || data.mode === 'researchmate') {
         setMode(data.mode);
       }
-      if (data.projectId) setSelectedProjectId(data.projectId);
-      if (data.datasetId) setSelectedDatasetId(data.datasetId);
+      if (data.projectId && data.projectId !== selectedProjectId) {
+        pendingDatasetOverrideRef.current = data.datasetId || null;
+        setSelectedProjectId(data.projectId);
+      } else if (data.datasetId) {
+        setSelectedDatasetId(data.datasetId);
+      }
 
       const loadedMsgs: ChatMessageItem[] = (data.messages || []).map((m: any) => {
         let sources: ChatSource[] = [];
@@ -339,14 +349,16 @@ export default function AIChatWorkspace({
     regenerate?: boolean;
   }) => {
     const { promptText, editFromMessageId, regenerate = false } = opts;
-    if (!promptText.trim() || streaming) return;
+    if (!promptText.trim() || streaming || inFlightRef.current) return;
 
+    inFlightRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
     setStreaming(true);
     setLiveStatus('Routing query...');
 
     const tempAsstId = `asst_live_${Date.now()}`;
+    const tempUserId = `usr_live_${Date.now()}`;
     const timeNow = new Date().toLocaleTimeString();
 
     if (editFromMessageId) {
@@ -356,7 +368,7 @@ export default function AIChatWorkspace({
         return [
           ...kept,
           {
-            id: `usr_${Date.now()}`,
+            id: tempUserId,
             role: 'user',
             content: promptText.trim(),
             mode,
@@ -397,7 +409,7 @@ export default function AIChatWorkspace({
       setMessages((prev) => [
         ...prev,
         {
-          id: `usr_${Date.now()}`,
+          id: tempUserId,
           role: 'user',
           content: promptText.trim(),
           mode,
@@ -516,7 +528,11 @@ export default function AIChatWorkspace({
             );
           } else if (ev.type === 'saved' && ev.messageId) {
             setMessages((prev) =>
-              prev.map((m) => (m.id === tempAsstId ? { ...m, id: ev.messageId } : m))
+              prev.map((m) => {
+                if (m.id === tempAsstId) return { ...m, id: ev.messageId };
+                if (ev.userMessageId && m.id === tempUserId) return { ...m, id: ev.userMessageId };
+                return m;
+              })
             );
           } else if (ev.type === 'done') {
             setMessages((prev) =>
@@ -550,6 +566,7 @@ export default function AIChatWorkspace({
         );
       }
     } finally {
+      inFlightRef.current = false;
       setStreaming(false);
       setLiveStatus('');
       abortRef.current = null;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import numpy as np
@@ -158,17 +159,23 @@ def prepare_feature_frame(
                 }
             )
 
-    # Identify final numeric vs categorical predictors
+    # Identify final numeric vs categorical predictors cleanly (preventing mixed float/str in encoders)
+    comma_re = re.compile(r"^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$")
     num_features: list[str] = []
     cat_features: list[str] = []
     for col in X.columns:
-        coerced = pd.to_numeric(X[col], errors="coerce")
-        non_null_count = max(1, int(X[col].notna().sum()))
-        if pd.api.types.is_numeric_dtype(X[col]) or (coerced.notna().sum() / non_null_count) >= 0.9:
+        cleaned_series = X[col].apply(
+            lambda v: v.strip().replace(",", "")
+            if isinstance(v, str) and comma_re.match(v.strip())
+            else v
+        )
+        coerced = pd.to_numeric(cleaned_series, errors="coerce")
+        non_null_count = max(1, int(cleaned_series.notna().sum()))
+        if pd.api.types.is_numeric_dtype(X[col]) or (coerced.notna().sum() / non_null_count) >= 0.85:
             X[col] = coerced.astype(float)
             num_features.append(col)
         else:
-            X[col] = X[col].astype(object)
+            X[col] = X[col].apply(lambda v: np.nan if pd.isna(v) else str(v)).astype(object)
             cat_features.append(col)
 
     high_outlier_cols = set(profile.get("highOutlierColumns", []))
@@ -235,7 +242,7 @@ def build_preprocessor(
     if categorical_features:
         cat_pipe = Pipeline(
             [
-                ("imputer", SimpleImputer(strategy="most_frequent")),
+                ("imputer", SimpleImputer(strategy="constant", fill_value="__missing__")),
                 (
                     "encoder",
                     OneHotEncoder(

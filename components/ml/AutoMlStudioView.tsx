@@ -93,6 +93,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
   const [validationStrategy, setValidationStrategy] = useState<string>('auto');
   const [computeBudget, setComputeBudget] = useState<'fast' | 'balanced' | 'thorough'>('balanced');
   const [selectedAlgorithms, setSelectedAlgorithms] = useState<string[]>([]);
+  const [selectedFeatures, setSelectedFeatures] = useState<string[]>([]);
   const [manualHyperparams, setManualHyperparams] = useState<Record<string, Record<string, any>>>({});
   const [showColumnProfile, setShowColumnProfile] = useState(false);
 
@@ -228,6 +229,19 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
       setTimeColumn(td?.recommendedTimeColumn || '');
       setPrimaryMetric(td?.recommendedPrimaryMetric || '');
       setSelectedAlgorithms(recAlgos);
+      const prof = data.profile;
+      const autoFeats: string[] = Array.isArray(prof?.columns)
+        ? prof.columns
+            .map((c: any) => c.name)
+            .filter(
+              (n: string) =>
+                n !== td?.recommendedTarget &&
+                n !== td?.recommendedTimeColumn &&
+                !(prof?.identifierColumns || []).includes(n) &&
+                !(prof?.datetimeColumns || []).includes(n)
+            )
+        : [];
+      setSelectedFeatures(autoFeats);
       setEnableSmote(Boolean(data.profile?.imbalance?.isImbalanced));
     } catch (err: any) {
       setMlError(err.message || 'Failed to profile dataset');
@@ -379,6 +393,7 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
           primaryMetric,
           computeBudget,
           selectedAlgorithms: effAlgos.length > 0 ? effAlgos : null,
+          selectedFeatures: selectedFeatures.length > 0 ? selectedFeatures : null,
           manualHyperparameters: effMode === 'manual' ? manualHyperparams : {},
           preprocessingOptions: {
             handleDuplicates,
@@ -1009,6 +1024,12 @@ export default function AutoMlStudioView({ initialProjectId }: AutoMlStudioViewP
           setComputeBudget={setComputeBudget}
           selectedAlgorithms={selectedAlgorithms}
           toggleAlgorithm={toggleAlgorithm}
+          selectedFeatures={selectedFeatures}
+          toggleFeature={(colName) =>
+            setSelectedFeatures((prev) =>
+              prev.includes(colName) ? prev.filter((c) => c !== colName) : [...prev, colName]
+            )
+          }
           manualHyperparams={manualHyperparams}
           setManualHyperparam={setManualHyperparam}
           handleDuplicates={handleDuplicates}

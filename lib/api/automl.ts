@@ -627,8 +627,22 @@ export async function predictWithArtifact(
         if (!targetDs) return NextResponse.json({ error: 'Selected dataset not found' }, { status: 404 });
         records = loadDatasetRowsForAutoMl(targetDs);
       }
+      if (
+        serializedTs.taskType !== 'time_series' &&
+        serializedTs.taskType !== 'association_rule_mining' &&
+        records.length === 0
+      ) {
+        return NextResponse.json(
+          { error: 'Provide non-empty records, inputValues, file, or datasetId for prediction.' },
+          { status: 400 }
+        );
+      }
       const horizonSteps = Number(body.horizonSteps || 12);
-      return NextResponse.json(predictServerlessArtifact(serializedTs, records, horizonSteps));
+      try {
+        return NextResponse.json(predictServerlessArtifact(serializedTs, records, horizonSteps));
+      } catch (valErr: any) {
+        return NextResponse.json({ error: valErr.message || 'Invalid prediction payload' }, { status: 400 });
+      }
     }
 
     if (!artifact.artifactFilePath || !isPythonAutoMlEnabled()) {
@@ -682,6 +696,17 @@ export async function predictWithArtifact(
         const targetDs = await prisma.dataset.findUnique({ where: { id: String(body.datasetId) } });
         if (!targetDs) return NextResponse.json({ error: 'Selected dataset not found' }, { status: 404 });
         inputFilePath = resolveDatasetStoragePath(targetDs.id, targetDs.filePath);
+      }
+      if (
+        (!records || records.length === 0) &&
+        !inputFilePath &&
+        artifact.taskType !== 'time_series' &&
+        artifact.taskType !== 'association_rule_mining'
+      ) {
+        return NextResponse.json(
+          { error: 'Provide non-empty records, inputValues, file, or datasetId for prediction.' },
+          { status: 400 }
+        );
       }
       const horizonSteps = Number(body.horizonSteps || 12);
 

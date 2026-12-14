@@ -16,9 +16,11 @@ export type CanonicalChartType =
   | 'box_jitter'
   | 'grouped_bar_error'
   | 'bar'
+  | 'pie_chart'
   | 'violin'
   | 'histogram_kde'
   | 'scatter_regression'
+  | 'actual_vs_predicted'
   | 'line_graph'
   | 'roc_curve'
   | 'confusion_matrix'
@@ -45,6 +47,9 @@ export interface MLEvaluationSnapshot {
   f1Score?: number;
   balancedAccuracy?: number;
   rocAuc?: number;
+  r2?: number;
+  rmse?: number;
+  mae?: number;
   confusionMatrix?: {
     labels: string[];
     matrix: number[][];
@@ -135,6 +140,10 @@ export function normalizeChartType(rawType: string): CanonicalChartType {
     case 'bar_sem':
     case 'bar':
       return 'bar';
+    case 'pie':
+    case 'pie_chart':
+    case 'donut':
+      return 'pie_chart';
     case 'violin':
       return 'violin';
     case 'histogram':
@@ -144,6 +153,9 @@ export function normalizeChartType(rawType: string): CanonicalChartType {
     case 'scatter_ols':
     case 'scatter_regression':
       return 'scatter_regression';
+    case 'actual_vs_predicted':
+    case 'predicted_vs_actual':
+      return 'actual_vs_predicted';
     case 'line_trajectory':
     case 'line_graph':
       return 'line_graph';
@@ -269,6 +281,9 @@ export function buildMlEvaluationSnapshot(modelRecord: any): MLEvaluationSnapsho
     f1Score: metrics.f1Score,
     balancedAccuracy: metrics.balancedAccuracy,
     rocAuc: metrics.rocAuc,
+    r2: metrics.r2,
+    rmse: metrics.rmse,
+    mae: metrics.mae,
     confusionMatrix: cm,
     rocCurve: metrics.rocCurve,
     testPredictions: metrics.testPredictions,
@@ -572,9 +587,12 @@ export function computeFigureGeometry(params: {
 
       const xScale = d3.scaleBand().domain(xGroups).range([0, innerWidth]).padding(0.28);
       const xSubScale = d3.scaleBand().domain(subGroups).range([0, xScale.bandwidth()]).padding(0.12);
-      const maxTop = (d3.max(items, (d) => d.mean + d.sem) || 10) * 1.2;
-      const minBottom = Math.min(0, d3.min(items, (d) => d.mean - d.sem) || 0);
-      const yScale = d3.scaleLinear().domain([minBottom, maxTop]).range([innerHeight, 0]);
+      const rawMaxTop = d3.max(items, (d) => d.mean + d.sem) ?? 0;
+      const rawMinBottom = d3.min(items, (d) => d.mean - d.sem) ?? 0;
+      const maxTop = rawMaxTop > 0 ? rawMaxTop * 1.2 : 0;
+      const minBottom = rawMinBottom < 0 ? rawMinBottom * 1.2 : 0;
+      const safeTop = maxTop === minBottom ? 1 : maxTop;
+      const yScale = d3.scaleLinear().domain([minBottom, safeTop]).range([innerHeight, 0]);
 
       return {
         valid: true,
@@ -648,9 +666,12 @@ export function computeFigureGeometry(params: {
     if (barStats.length === 0) return fail('No valid numeric data found for bar chart.');
 
     const xScale = d3.scaleBand().domain(barStats.map((b) => b.group)).range([0, innerWidth]).padding(0.36);
-    const maxVal = (d3.max(barStats, (b) => b.mean + b.sem) || 10) * 1.24;
-    const minVal = Math.min(0, d3.min(barStats, (b) => b.mean - b.sem) || 0);
-    const yScale = d3.scaleLinear().domain([minVal, maxVal]).range([innerHeight, 0]);
+    const rawMaxVal = d3.max(barStats, (b) => b.mean + b.sem) ?? 0;
+    const rawMinVal = d3.min(barStats, (b) => b.mean - b.sem) ?? 0;
+    const maxVal = rawMaxVal > 0 ? rawMaxVal * 1.24 : 0;
+    const minVal = rawMinVal < 0 ? rawMinVal * 1.24 : 0;
+    const safeMax = maxVal === minVal ? 1 : maxVal;
+    const yScale = d3.scaleLinear().domain([minVal, safeMax]).range([innerHeight, 0]);
 
     return {
       valid: true,
@@ -839,11 +860,13 @@ export function computeFigureGeometry(params: {
     const yMax = d3.max(bins, (b) => b.length) || 1;
     const yScale = d3.scaleLinear().domain([0, yMax * 1.18]).range([innerHeight, 0]);
 
-    const bw = Math.max((xMax - xMin) / 25, 1.06 * (desc.std || 1) * Math.pow(vals.length, -0.2));
-    const binWidthAvg = bins.length > 0 && bins[0].x1 !== undefined && bins[0].x0 !== undefined ? Math.max(1e-6, bins[0].x1 - bins[0].x0) : (xMax - xMin) / binCount;
+    const bw = xMax === xMin ? 0.25 : Math.max((xMax - xMin) / 25, 1.06 * (desc.std || 1) * Math.pow(vals.length, -0.2));
+    const domMin = xMax === xMin ? xMin - 0.5 : xMin;
+    const domMax = xMax === xMin ? xMax + 0.5 : xMax;
+    const binWidthAvg = bins.length > 0 && bins[0].x1 !== undefined && bins[0].x0 !== undefined ? Math.max(1e-6, bins[0].x1 - bins[0].x0) : (domMax - domMin) / binCount;
     const kdeSteps = 60;
     const kdePoints = d3.range(kdeSteps + 1).map((i) => {
-      const x = xMin + (i / kdeSteps) * (xMax - xMin);
+      const x = domMin + (i / kdeSteps) * (domMax - domMin);
       const density =
         d3.mean(vals, (v) => {
           const u = (x - v) / bw;
@@ -1688,8 +1711,8 @@ export function computeFigureGeometry(params: {
         const ev =
           rawEv === 1 ||
             rawEv === true ||
-            ['1', 'true', 'dead', 'event', 'malignant', 'positive', 'yes', 'recurrence', 'fraud'].includes(lowerEv) ||
-            (rawYStrings.length === 2 && !['0', 'false', 'alive', 'benign', 'negative', 'no', 'normal', 'censored'].includes(lowerEv) && String(rawEv) === fallbackPositiveLabel)
+            ['1', 'true', 'dead', 'deceased', 'event', 'malignant', 'positive', 'yes', 'recurrence', 'fraud'].includes(lowerEv) ||
+            (rawYStrings.length === 2 && !['0', 'false', 'alive', 'living', 'benign', 'negative', 'no', 'normal', 'censored', 'remission', 'survived', 'healthy'].includes(lowerEv) && String(rawEv) === fallbackPositiveLabel)
             ? 1
             : 0;
         return {
@@ -1875,6 +1898,224 @@ export function computeFigureGeometry(params: {
     };
   }
 
+  // ------------------------------------------------------------------
+  // 15. PIE CHART (PROPORTIONAL CATEGORY COMPOSITION)
+  // ------------------------------------------------------------------
+  if (normalizedType === 'pie_chart') {
+    const col = hasCol(xCol) ? xCol! : hasCol(hueCol) ? hueCol! : getCategoricalColumns(data)[0];
+    if (!col) {
+      return fail('Pie chart requires a valid categorical or binary column on the X-axis.');
+    }
+
+    const countsMap = new Map<string, number>();
+    let totalValid = 0;
+    for (const r of data) {
+      const raw = r[col];
+      if (raw === null || raw === undefined || String(raw).trim() === '') continue;
+      const label = String(raw).trim();
+      countsMap.set(label, (countsMap.get(label) || 0) + 1);
+      totalValid++;
+    }
+    if (countsMap.size < 2 || totalValid === 0) {
+      return fail(`Pie chart requires at least 2 distinct categories in "${col}" (found ${countsMap.size}).`);
+    }
+
+    let entries = Array.from(countsMap.entries()).sort((a, b) => b[1] - a[1]);
+    if (entries.length > 7) {
+      const top = entries.slice(0, 6);
+      const otherCount = entries.slice(6).reduce((s, e) => s + e[1], 0);
+      entries = [...top, ['Other Categories', otherCount]];
+    }
+
+    const margin = { top: 36, right: 160, bottom: 28, left: 28 };
+    const innerWidth = Math.max(140, width - margin.left - margin.right);
+    const innerHeight = Math.max(140, height - margin.top - margin.bottom);
+    const radius = Math.max(48, Math.min(innerWidth, innerHeight) / 2 - 12);
+
+    const pieGen = d3.pie<[string, number]>().value((d) => d[1]).sort(null);
+    const arcGen = d3.arc<d3.PieArcDatum<[string, number]>>().innerRadius(0).outerRadius(radius);
+    const labelArcGen = d3.arc<d3.PieArcDatum<[string, number]>>().innerRadius(radius * 0.62).outerRadius(radius * 0.62);
+
+    const slices = pieGen(entries).map((arcData, idx) => {
+      const [label, count] = arcData.data;
+      const pct = Math.round((count / totalValid) * 1000) / 10;
+      const centroid = labelArcGen.centroid(arcData);
+      return {
+        label,
+        count,
+        percentage: pct,
+        path: arcGen(arcData) || '',
+        centroidX: centroid[0],
+        centroidY: centroid[1],
+        color: palette.colors[idx % palette.colors.length],
+      };
+    });
+
+    return {
+      valid: true,
+      warnings,
+      normalizedType,
+      statistics: {
+        variable: col,
+        totalObservations: totalValid,
+        categoryCount: entries.length,
+        categories: slices.map((s) => ({ category: s.label, count: s.count, percentage: s.percentage })),
+      },
+      xLabelResolved: cleanAxisName(col),
+      yLabelResolved: 'Proportion (%)',
+      margin,
+      innerWidth,
+      innerHeight,
+      preset,
+      palette,
+      chart: {
+        type: 'pie_chart',
+        centerX: innerWidth / 2,
+        centerY: innerHeight / 2,
+        radius,
+        slices,
+      },
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // 16. ACTUAL VS PREDICTED PLOT (REGRESSION DIAGNOSTICS)
+  // ------------------------------------------------------------------
+  if (normalizedType === 'actual_vs_predicted') {
+    const resolvedMlEval = mlEval || extractMlEvaluationFromConfig(config);
+    let points: { actual: number; predicted: number }[] = [];
+    let targetName = resolvedMlEval?.targetColumn || '';
+    let algoLabel = resolvedMlEval?.algorithm || 'Regression Model';
+
+    if (
+      resolvedMlEval?.testPredictions &&
+      Array.isArray(resolvedMlEval.testPredictions) &&
+      resolvedMlEval.testPredictions.length >= 3
+    ) {
+      points = resolvedMlEval.testPredictions
+        .map((p: any) => ({
+          actual: Number(p.actual),
+          predicted: Number(p.predicted),
+        }))
+        .filter((p) => Number.isFinite(p.actual) && Number.isFinite(p.predicted));
+    }
+
+    // Fallback 1: explicit paired Actual (xCol) & Predicted (yCol) columns in dataset
+    if (points.length < 3 && hasCol(xCol) && hasCol(yCol) && xCol !== yCol && (columnMappings.actualCol || /actual|predicted|y_hat|y_pred/i.test(`${xCol} ${yCol}`))) {
+      points = data
+        .map((r) => ({ actual: Number(r[xCol!]), predicted: Number(r[yCol!]) }))
+        .filter((p) => Number.isFinite(p.actual) && Number.isFinite(p.predicted));
+      targetName = xCol!;
+      algoLabel = `${yCol} vs ${xCol}`;
+    }
+
+    // Fallback 2: live 75/25 holdout linear regression fit predicting continuous target Y from numeric features
+    if (points.length < 3) {
+      const numCols = getNumericColumns(data, true);
+      const yTarget = hasCol(yCol) && numCols.includes(yCol!) ? yCol! : numCols[numCols.length - 1];
+      const predCols = numCols.filter((c) => c !== yTarget).slice(0, 8);
+      if (yTarget && predCols.length >= 1) {
+        try {
+          const clean = data.filter(
+            (r) => Number.isFinite(Number(r[yTarget])) && predCols.every((c) => Number.isFinite(Number(r[c])))
+          );
+          if (clean.length >= 10) {
+            const trainRes = trainModel(clean, 'regression', 'ridge_regression', predCols, yTarget, {
+              seed: 42,
+              testRatio: 0.25,
+            });
+            const splitIdx = Math.floor(clean.length * 0.75);
+            // Predict directly on holdout slice using ridge artifact
+            const weights = trainRes.artifact.weights || [];
+            const bias = trainRes.artifact.bias ?? 0;
+            const means = trainRes.artifact.scaler?.means || [];
+            const stds = trainRes.artifact.scaler?.stds || [];
+            points = clean.slice(splitIdx).map((r) => {
+              let pred = bias;
+              predCols.forEach((f, j) => {
+                const z = (Number(r[f]) - (means[j] || 0)) / (stds[j] || 1);
+                pred += (weights[j] || 0) * z;
+              });
+              return { actual: Number(r[yTarget]), predicted: pred };
+            });
+            targetName = yTarget;
+            algoLabel = `Ridge Holdout Regression (${predCols.length} predictors)`;
+          }
+        } catch {}
+      }
+    }
+
+    if (points.length < 3) {
+      return fail(
+        'Actual vs Predicted plot requires a saved regression ML model or at least 2 continuous numeric columns to fit a holdout regressor.'
+      );
+    }
+
+    const margin = { top: 44, right: 30, bottom: 64, left: 72 };
+    const innerWidth = Math.max(120, width - margin.left - margin.right);
+    const innerHeight = Math.max(120, height - margin.top - margin.bottom);
+
+    const allVals = [...points.map((p) => p.actual), ...points.map((p) => p.predicted)];
+    const rawMin = d3.min(allVals) ?? 0;
+    const rawMax = d3.max(allVals) ?? 1;
+    const pad = (rawMax - rawMin) * 0.08 || 1;
+    const minDomain = rawMin - pad;
+    const maxDomain = rawMax + pad;
+
+    const xScale = d3.scaleLinear().domain([minDomain, maxDomain]).range([0, innerWidth]);
+    const yScale = d3.scaleLinear().domain([minDomain, maxDomain]).range([innerHeight, 0]);
+
+    let ssRes = 0;
+    let ssAbs = 0;
+    const meanAct = d3.mean(points, (p) => p.actual) || 0;
+    let ssTot = 0;
+    for (const pt of points) {
+      const err = pt.actual - pt.predicted;
+      ssRes += err * err;
+      ssAbs += Math.abs(err);
+      ssTot += Math.pow(pt.actual - meanAct, 2);
+    }
+    const rmse = Math.sqrt(ssRes / points.length);
+    const mae = ssAbs / points.length;
+    const r2 = ssTot > 0 ? 1 - ssRes / ssTot : 0;
+
+    return {
+      valid: true,
+      warnings,
+      normalizedType,
+      statistics: {
+        n: points.length,
+        targetColumn: targetName,
+        algorithm: algoLabel,
+        rSquared: Number(r2.toFixed(4)),
+        rmse: Number(rmse.toFixed(4)),
+        mae: Number(mae.toFixed(4)),
+      },
+      xLabelResolved: config.xLabel || `Actual ${cleanAxisName(targetName || 'Observed')}`,
+      yLabelResolved: config.yLabel || `Predicted ${cleanAxisName(targetName || 'Fitted')}`,
+      margin,
+      innerWidth,
+      innerHeight,
+      preset,
+      palette,
+      chart: {
+        type: 'actual_vs_predicted',
+        xScale,
+        yScale,
+        points: points.slice(0, 400),
+        identityLine: {
+          x1: xScale(minDomain),
+          y1: yScale(minDomain),
+          x2: xScale(maxDomain),
+          y2: yScale(maxDomain),
+        },
+        r2: r2.toFixed(3),
+        rmse: rmse.toFixed(3),
+        n: points.length,
+      },
+    };
+  }
+
   return fail(`Unsupported chart topology "${rawChartType}".`);
 }
 
@@ -1938,6 +2179,14 @@ export function buildFigureCaptionFromGeometry(
       return `${title}. Kaplan–Meier survival curve (N=${s.nSubjects}) with right-censored markers.`;
     case 'forest_plot':
       return `${title}. Meta-analysis forest plot across ${s.subgroups} subgroups showing 95% CI whiskers and pooled estimate = ${s.pooledEstimate} [${s.pooledCI95?.[0]}, ${s.pooledCI95?.[1]}].`;
+    case 'pie_chart': {
+      const catTxt = Array.isArray(s.categories)
+        ? s.categories.slice(0, 5).map((c: any) => `${c.category}: ${c.percentage}% (n=${c.count})`).join('; ')
+        : '';
+      return `${title}. Proportional composition pie chart of ${s.variable || xLabelResolved} across N=${s.totalObservations} observations [${catTxt}].`;
+    }
+    case 'actual_vs_predicted':
+      return `${title}. Holdout calibration plot comparing Actual vs Predicted ${s.targetColumn || 'target'} values across N=${s.n} observations (${s.algorithm}: R² = ${s.rSquared}, RMSE = ${s.rmse}, MAE = ${s.mae}). Dashed diagonal indicates exact 1:1 agreement.`;
     default:
       return title;
   }
@@ -1984,6 +2233,29 @@ export function validateFigureForPublication(params: {
     fMappings = typeof figure.columnMappings === 'string' ? JSON.parse(figure.columnMappings) : figure.columnMappings || {};
   } catch {
     errors.push('Invalid JSON in figure configuration or column mappings.');
+  }
+
+  const origMlSnap = extractMlEvaluationFromConfig(fConfig);
+  if (origMlSnap && associatedMlModel) {
+    let modelMetrics: any = {};
+    try {
+      modelMetrics =
+        typeof associatedMlModel.metrics === 'string'
+          ? JSON.parse(associatedMlModel.metrics)
+          : associatedMlModel.metrics || {};
+    } catch {}
+    if (origMlSnap.targetColumn && associatedMlModel.targetColumn && origMlSnap.targetColumn !== associatedMlModel.targetColumn) {
+      errors.push(`Saved figure ML snapshot target ("${origMlSnap.targetColumn}") mismatches linked model target ("${associatedMlModel.targetColumn}").`);
+    }
+    if (
+      typeof modelMetrics.rocAuc === 'number' &&
+      Number.isFinite(modelMetrics.rocAuc) &&
+      typeof origMlSnap.rocAuc === 'number' &&
+      Number.isFinite(origMlSnap.rocAuc) &&
+      Math.abs(Number(modelMetrics.rocAuc) - Number(origMlSnap.rocAuc)) > 0.01
+    ) {
+      errors.push(`Saved figure ROC-AUC (${origMlSnap.rocAuc}) is out of sync with linked model ROC-AUC (${modelMetrics.rocAuc}). Re-save figure from Figure Studio.`);
+    }
   }
 
   if (associatedMlModel) {
