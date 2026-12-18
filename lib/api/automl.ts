@@ -311,12 +311,18 @@ export async function startTrainingJob(req: NextRequest) {
   }
 }
 
-async function syncArtifactToWorkspaceMlModel(artifact: any, projectId: string, datasetId: string) {
+async function syncArtifactToWorkspaceMlModel(
+  artifact: any,
+  projectId: string,
+  datasetId: string,
+  fallbackTargetColumn?: string | null
+) {
   const preObj = safeJsonParse<Record<string, any>>(artifact.preprocessingJson, {});
   const inputCols = preObj?.inputColumns || [];
   const metricsObj = safeJsonParse<Record<string, any>>(artifact.metricsJson, {});
   const fiArr = safeJsonParse<any[]>(artifact.featureImportanceJson, []);
   const hpObj = safeJsonParse<Record<string, any>>(artifact.hyperparametersJson, {});
+  const resolvedTarget = metricsObj.targetColumn || fallbackTargetColumn || null;
 
   const serializedTs = preObj?.serializedArtifact;
   const storedArtifactJson = serializedTs
@@ -333,21 +339,40 @@ async function syncArtifactToWorkspaceMlModel(artifact: any, projectId: string, 
         primaryMetric: artifact.primaryMetric,
       };
 
-  const mlModel = await prisma.mlModel.create({
-    data: {
+  const existing = await prisma.mlModel.findFirst({
+    where: {
       projectId,
       datasetId,
-      name: artifact.name,
-      taskType: artifact.taskType,
       algorithm: artifact.algorithm,
-      features: JSON.stringify(inputCols),
-      targetColumn: metricsObj.targetColumn || null,
-      hyperparameters: JSON.stringify(hpObj),
-      metrics: JSON.stringify(metricsObj),
-      featureImportance: JSON.stringify(fiArr),
-      modelArtifact: JSON.stringify(storedArtifactJson),
+      ...(resolvedTarget ? { targetColumn: resolvedTarget } : {}),
     },
+    orderBy: { createdAt: 'desc' },
   });
+
+  const payloadData = {
+    name: artifact.name,
+    taskType: artifact.taskType,
+    algorithm: artifact.algorithm,
+    features: JSON.stringify(inputCols),
+    targetColumn: resolvedTarget,
+    hyperparameters: JSON.stringify(hpObj),
+    metrics: JSON.stringify({
+      ...metricsObj,
+      validationScore: artifact.validationScore ?? metricsObj.validationScore ?? null,
+      testScore: artifact.testScore ?? metricsObj.testScore ?? null,
+      cvMean: artifact.cvMean ?? metricsObj.cvMean ?? null,
+      cvStd: artifact.cvStd ?? metricsObj.cvStd ?? null,
+      trainingDurationMs: artifact.trainingDurationMs ?? metricsObj.trainingDurationMs ?? null,
+      isRecommended: Boolean(artifact.isRecommended),
+      primaryMetric: artifact.primaryMetric,
+    }),
+    featureImportance: JSON.stringify(fiArr),
+    modelArtifact: JSON.stringify(storedArtifactJson),
+  };
+
+  const mlModel = existing
+    ? await prisma.mlModel.update({ where: { id: existing.id }, data: payloadData })
+    : await prisma.mlModel.create({ data: { projectId, datasetId, ...payloadData } });
 
   await prisma.autoMlModelArtifact.update({
     where: { id: artifact.id },
@@ -372,7 +397,17 @@ async function persistCompletedAutoMlResult(job: any, result: any) {
       const enrichedMetrics = {
         ...(item.metrics || {}),
         ...(item.charts || {}),
-        targetColumn: result.targetColumn || null,
+        targetColumn: result.targetColumn || job.targetColumn || null,
+        validationScore: item.validationScore ?? null,
+        testScore: item.testScore ?? null,
+        cvMean: item.cvMean ?? null,
+        cvStd: item.cvStd ?? null,
+        trainingDurationMs: Number(item.trainingDurationMs || 0),
+        isRecommended: Boolean(item.isRecommended),
+        primaryMetric: item.primaryMetric || result.primaryMetric,
+        pros: item.pros || [],
+        cons: item.cons || [],
+        limitations: item.limitations || [],
       };
 
       const serializedArtifact = item.serializedArtifact || result.artifactsMap?.[item.id] || null;
@@ -425,15 +460,17 @@ async function persistCompletedAutoMlResult(job: any, result: any) {
 
       if (item.isRecommended) {
         recArtifactId = createdArt.id;
-        try {
-          const mlRecord = await syncArtifactToWorkspaceMlModel(
-            createdArt,
-            job.projectId,
-            job.datasetId
-          );
-          item.mlModelId = mlRecord.id;
-        } catch {}
       }
+      // Sync ALL trained models in the benchmark cleanly to MlModel so Report Generator & Figure Studio never see "0 ML Models"
+      try {
+        const mlRecord = await syncArtifactToWorkspaceMlModel(
+          createdArt,
+          job.projectId,
+          job.datasetId,
+          result.targetColumn || job.targetColumn || null
+        );
+        item.mlModelId = mlRecord.id;
+      } catch {}
     }
   }
 

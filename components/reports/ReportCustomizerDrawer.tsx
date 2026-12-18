@@ -109,6 +109,10 @@ interface ReportCustomizerDrawerProps {
     setHypothesesText: (v: string) => void;
     materialsMethodsText: string;
     setMaterialsMethodsText: (v: string) => void;
+    edaNarrativeText?: string;
+    setEdaNarrativeText?: (v: string) => void;
+    mlNarrativeText?: string;
+    setMlNarrativeText?: (v: string) => void;
     discussionText: string;
     setDiscussionText: (v: string) => void;
     limitationsText: string;
@@ -118,6 +122,10 @@ interface ReportCustomizerDrawerProps {
     keywords: string[];
     setKeywords: React.Dispatch<React.SetStateAction<string[]>>;
   };
+  writingMode?: 'concise_academic' | 'standard_academic' | 'detailed_research';
+  setWritingMode?: (m: 'concise_academic' | 'standard_academic' | 'detailed_research') => void;
+  manuallyEditedChapters?: string[];
+  onMarkChapterEdited?: (chapterId: string) => void;
   savedConfigs?: any[];
   onSaveConfig?: (name: string) => Promise<void>;
   onLoadConfig?: (cfg: any) => void;
@@ -158,6 +166,10 @@ export default function ReportCustomizerDrawer({
   autoGenerating,
   onResetNarratives,
   narratives,
+  writingMode,
+  setWritingMode,
+  manuallyEditedChapters = [],
+  onMarkChapterEdited,
   savedConfigs = [],
   onSaveConfig,
   onLoadConfig,
@@ -245,15 +257,21 @@ export default function ReportCustomizerDrawer({
   const narrativeFields: { id: string; label: string; value: string; setter: (v: string) => void }[] = narratives
     ? [
         { id: 'abstract', label: 'Executive Abstract', value: narratives.abstractText, setter: narratives.setAbstractText },
-        { id: 'introduction', label: 'Introduction', value: narratives.introText, setter: narratives.setIntroText },
-        { id: 'researchGap', label: 'Research Gap', value: narratives.researchGapText, setter: narratives.setResearchGapText },
-        { id: 'objectives', label: 'Objectives', value: narratives.objectivesText, setter: narratives.setObjectivesText },
-        { id: 'hypotheses', label: 'Hypotheses', value: narratives.hypothesesText, setter: narratives.setHypothesesText },
-        { id: 'literatureReview', label: 'Literature Review', value: narratives.litReviewText, setter: narratives.setLitReviewText },
-        { id: 'materialsMethods', label: 'Materials & Methods', value: narratives.materialsMethodsText, setter: narratives.setMaterialsMethodsText },
-        { id: 'discussion', label: 'Discussion', value: narratives.discussionText, setter: narratives.setDiscussionText },
-        { id: 'limitations', label: 'Limitations', value: narratives.limitationsText, setter: narratives.setLimitationsText },
-        { id: 'conclusion', label: 'Conclusion', value: narratives.conclusionText, setter: narratives.setConclusionText },
+        { id: 'introduction', label: 'Ch. 1 Introduction', value: narratives.introText, setter: narratives.setIntroText },
+        { id: 'researchGap', label: 'Ch. 1.2 Research Gap', value: narratives.researchGapText, setter: narratives.setResearchGapText },
+        { id: 'objectives', label: 'Ch. 1.3 Objectives', value: narratives.objectivesText, setter: narratives.setObjectivesText },
+        { id: 'hypotheses', label: 'Ch. 1.4 Hypotheses', value: narratives.hypothesesText, setter: narratives.setHypothesesText },
+        { id: 'literatureReview', label: 'Ch. 2 Literature Review', value: narratives.litReviewText, setter: narratives.setLitReviewText },
+        { id: 'materialsMethods', label: 'Ch. 3 Methodology', value: narratives.materialsMethodsText, setter: narratives.setMaterialsMethodsText },
+        ...(narratives.setEdaNarrativeText
+          ? [{ id: 'edaNarrative', label: 'Ch. 4 EDA Interpretation', value: narratives.edaNarrativeText || '', setter: narratives.setEdaNarrativeText }]
+          : []),
+        ...(narratives.setMlNarrativeText
+          ? [{ id: 'mlNarrative', label: 'Ch. 5 ML Interpretation', value: narratives.mlNarrativeText || '', setter: narratives.setMlNarrativeText }]
+          : []),
+        { id: 'discussion', label: 'Ch. 6 Discussion', value: narratives.discussionText, setter: narratives.setDiscussionText },
+        { id: 'limitations', label: 'Ch. 6.2 Limitations', value: narratives.limitationsText, setter: narratives.setLimitationsText },
+        { id: 'conclusion', label: 'Ch. 7 Conclusion', value: narratives.conclusionText, setter: narratives.setConclusionText },
       ]
     : [];
 
@@ -663,44 +681,70 @@ export default function ReportCustomizerDrawer({
       {!compact && narratives && (
         <div className="border-t border-neutral-200 pt-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-mono font-semibold uppercase text-[#0A0A0A]">
-              Edit Report Chapter Text &amp; Keywords
-            </span>
-            {onResetNarratives && (
-              <button
-                type="button"
-                onClick={onResetNarratives}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#FAFAFA] border border-neutral-300 hover:border-[#0A0A0A] text-[11px] font-mono font-semibold"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset to Auto-Generated</span>
-              </button>
-            )}
+            <div>
+              <span className="text-xs font-mono font-semibold uppercase text-[#0A0A0A]">
+                Edit Report Chapter Text &amp; Keywords
+              </span>
+              {manuallyEditedChapters.length > 0 && (
+                <span className="ml-2 px-2 py-0.5 rounded-full bg-neutral-100 border border-[#0A0A0A] text-[10px] font-mono">
+                  {manuallyEditedChapters.length} edited chapter(s) preserved on full AI refresh
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {writingMode && setWritingMode && (
+                <select
+                  value={writingMode}
+                  onChange={(e) => setWritingMode(e.target.value as any)}
+                  className="px-2.5 py-1 rounded-full bg-white border border-neutral-300 text-[11px] font-mono font-semibold focus:outline-none focus:border-[#0A0A0A]"
+                >
+                  <option value="concise_academic">Mode: Concise Academic</option>
+                  <option value="standard_academic">Mode: Standard Humanized</option>
+                  <option value="detailed_research">Mode: Detailed Humanized Research</option>
+                </select>
+              )}
+              {onResetNarratives && (
+                <button
+                  type="button"
+                  onClick={onResetNarratives}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#FAFAFA] border border-neutral-300 hover:border-[#0A0A0A] text-[11px] font-mono font-semibold"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset to Template</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {narrativeFields.map((nf) => (
-              <button
-                key={nf.id}
-                type="button"
-                onClick={() => setActiveNarrativeTab(nf.id)}
-                className={`px-3 py-1 rounded-full text-[11px] font-mono font-semibold border transition-colors ${
-                  activeNarrativeTab === nf.id
-                    ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                    : 'bg-[#FAFAFA] text-neutral-700 border-neutral-200 hover:border-[#0A0A0A]'
-                }`}
-              >
-                {nf.label}
-              </button>
-            ))}
+            {narrativeFields.map((nf) => {
+              const isEdited = manuallyEditedChapters.includes(nf.id);
+              return (
+                <button
+                  key={nf.id}
+                  type="button"
+                  onClick={() => setActiveNarrativeTab(nf.id)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-mono font-semibold border transition-colors ${
+                    activeNarrativeTab === nf.id
+                      ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                      : 'bg-[#FAFAFA] text-neutral-700 border-neutral-200 hover:border-[#0A0A0A]'
+                  }`}
+                >
+                  {nf.label}{isEdited ? ' • Edited' : ''}
+                </button>
+              );
+            })}
           </div>
 
           {currentNarrative && (
             <textarea
-              rows={4}
+              rows={6}
               value={currentNarrative.value}
-              onChange={(e) => currentNarrative.setter(e.target.value)}
-              className="w-full p-3 rounded-xl bg-[#FAFAFA] border border-neutral-300 text-xs font-sans focus:outline-none focus:border-[#0A0A0A]"
+              onChange={(e) => {
+                currentNarrative.setter(e.target.value);
+                onMarkChapterEdited?.(currentNarrative.id);
+              }}
+              className="w-full p-3 rounded-xl bg-[#FAFAFA] border border-neutral-300 text-xs leading-relaxed font-sans focus:outline-none focus:border-[#0A0A0A]"
             />
           )}
 

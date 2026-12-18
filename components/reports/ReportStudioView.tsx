@@ -17,6 +17,8 @@ import {
   Trash2,
   Users,
   SlidersHorizontal,
+  RefreshCw,
+  Cpu,
 } from 'lucide-react';
 import FigureRenderer from '@/components/figures/FigureRenderer';
 import ROCCurveView from '@/components/ml/ROCCurveView';
@@ -38,6 +40,8 @@ import {
   generateVariableDictionary,
   generateScientificFigureCaption,
   buildDynamicReportNarratives,
+  getUnifiedDatasetModels,
+  dedupeDatasetFigures,
   ReferenceItem,
   CitationStyle,
   ReportTemplate,
@@ -153,9 +157,22 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
   const [objectivesText, setObjectivesText] = useState('');
   const [hypothesesText, setHypothesesText] = useState('');
   const [materialsMethodsText, setMaterialsMethodsText] = useState('');
+  const [edaNarrativeText, setEdaNarrativeText] = useState('');
+  const [mlNarrativeText, setMlNarrativeText] = useState('');
   const [discussionText, setDiscussionText] = useState('');
   const [limitationsText, setLimitationsText] = useState('');
   const [conclusionText, setConclusionText] = useState('');
+
+  // Background AI Chapter Generation Job State (QUEUED -> PROCESSING -> COMPLETED / FAILED)
+  const [writingMode, setWritingMode] = useState<'concise_academic' | 'standard_academic' | 'detailed_research'>('detailed_research');
+  const [manuallyEditedChapters, setManuallyEditedChapters] = useState<string[]>([]);
+  const [preserveEditedChapters, setPreserveEditedChapters] = useState(true);
+  const [reportGenJob, setReportGenJob] = useState<any>(null);
+  const [generatingChapterKey, setGeneratingChapterKey] = useState<string | null>(null);
+  const [needsSourceVerification, setNeedsSourceVerification] = useState(false);
+  const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
+  const aiJobPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const aiJobLaunchLockRef = useRef<boolean>(false);
 
   // References
   const [referencesList, setReferencesList] = useState<ReferenceItem[]>(DEFAULT_REFERENCES);
@@ -262,11 +279,11 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
     [project, activeDatasetId]
   );
   const datasetScopedModels = useMemo(
-    () => (project?.mlModels || []).filter((m: any) => !activeDatasetId || m.datasetId === activeDatasetId),
+    () => getUnifiedDatasetModels(project, activeDatasetId),
     [project, activeDatasetId]
   );
   const datasetScopedFigures = useMemo(
-    () => (project?.figures || []).filter((f: any) => !activeDatasetId || f.datasetId === activeDatasetId),
+    () => dedupeDatasetFigures((project?.figures || []).filter((f: any) => !activeDatasetId || f.datasetId === activeDatasetId)),
     [project, activeDatasetId]
   );
 
@@ -301,19 +318,182 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
     }
 
     const fIds = datasetScopedFigures.map((f: any) => f.id);
+    const mIds = datasetScopedModels.map((m: any) => m.id);
     if (hydratedDatasetRef.current !== primaryDataset.id) {
       hydratedDatasetRef.current = primaryDataset.id;
       setSelectedAnalysisIds(datasetScopedAnalyses.map((a: any) => a.id));
-      setSelectedModelIds(datasetScopedModels.map((m: any) => m.id));
+      setSelectedModelIds(mIds);
       setSelectedFigureIds(fIds);
       setFigureOrder(fIds);
       populateDynamicNarratives(primaryDataset, datasetScopedAnalyses, datasetScopedModels, datasetScopedFigures);
     } else {
-      // Only include newly added artifacts without overwriting customized narratives or deselections
+      // Only include newly added figures/models without overwriting customized narratives
       setSelectedFigureIds((prev) => Array.from(new Set([...prev.filter((id) => fIds.includes(id)), ...fIds])));
       setFigureOrder((prev) => Array.from(new Set([...prev.filter((id) => fIds.includes(id)), ...fIds])));
+      setSelectedModelIds((prev) => Array.from(new Set([...prev.filter((id) => mIds.includes(id)), ...mIds])));
     }
-  }, [activeDatasetId, project?.figures?.length, project?.mlModels?.length, project?.analyses?.length]);
+  }, [activeDatasetId, project?.figures?.length, project?.mlModels?.length, project?.autoMlArtifacts?.length, project?.analyses?.length]);
+
+  const markChapterManuallyEdited = (chapId: string) => {
+    setManuallyEditedChapters((prev) => (prev.includes(chapId) ? prev : [...prev, chapId]));
+  };
+
+  const applyAiGeneratedBundle = (bundle: any, onlyChapter?: string) => {
+    if (!bundle || typeof bundle !== 'object') return;
+    const isSingle = Boolean(onlyChapter && onlyChapter !== 'all');
+    const shouldUpdate = (chapKey: string) => {
+      if (isSingle) return onlyChapter === chapKey;
+      if (preserveEditedChapters && manuallyEditedChapters.includes(chapKey)) return false;
+      return true;
+    };
+
+    if (shouldUpdate('keywords') && Array.isArray(bundle.keywords) && bundle.keywords.length > 0) setKeywords(bundle.keywords);
+    if (shouldUpdate('abstract') && bundle.abstract) setAbstractText(bundle.abstract);
+    if (shouldUpdate('introduction')) {
+      if (bundle.introduction) setIntroText(bundle.introduction);
+      if (!(preserveEditedChapters && !isSingle && manuallyEditedChapters.includes('researchGap')) && bundle.researchGap) {
+        setResearchGapText(bundle.researchGap);
+      }
+      if (!(preserveEditedChapters && !isSingle && manuallyEditedChapters.includes('objectives')) && bundle.objectives) {
+        setObjectivesText(bundle.objectives);
+      }
+      if (!(preserveEditedChapters && !isSingle && manuallyEditedChapters.includes('hypotheses')) && bundle.hypotheses) {
+        setHypothesesText(bundle.hypotheses);
+      }
+    }
+    if (shouldUpdate('literatureReview') && bundle.literatureReview) setLitReviewText(bundle.literatureReview);
+    if (shouldUpdate('materialsMethods') && bundle.materialsMethods) setMaterialsMethodsText(bundle.materialsMethods);
+    if (shouldUpdate('edaNarrative') && bundle.edaNarrative) setEdaNarrativeText(bundle.edaNarrative);
+    if (shouldUpdate('mlNarrative') && bundle.mlNarrative) setMlNarrativeText(bundle.mlNarrative);
+    if (shouldUpdate('discussion')) {
+      if (bundle.discussion) setDiscussionText(bundle.discussion);
+      if (!(preserveEditedChapters && !isSingle && manuallyEditedChapters.includes('limitations')) && bundle.limitations) {
+        setLimitationsText(bundle.limitations);
+      }
+    }
+    if (shouldUpdate('conclusion') && bundle.conclusion) setConclusionText(bundle.conclusion);
+    if (bundle.writingMode && ['concise_academic', 'standard_academic', 'detailed_research'].includes(bundle.writingMode)) {
+      setWritingMode(bundle.writingMode);
+    }
+    if (typeof bundle.needsSourceVerification === 'boolean') {
+      setNeedsSourceVerification(bundle.needsSourceVerification);
+    }
+    if (bundle.verificationNotice) {
+      setVerificationNotice(bundle.verificationNotice);
+    }
+    if (Array.isArray(bundle.verifiedReferences) && bundle.verifiedReferences.length > 0) {
+      setReferencesList(bundle.verifiedReferences);
+    }
+  };
+
+  const stopAiJobPolling = () => {
+    if (aiJobPollRef.current) {
+      clearInterval(aiJobPollRef.current);
+      aiJobPollRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => stopAiJobPolling();
+  }, []);
+
+  const pollReportGenerationJob = (jobId: string) => {
+    stopAiJobPolling();
+    aiJobPollRef.current = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/reports/generate?jobId=${jobId}`);
+        const data = await res.json();
+        const j = data?.job;
+        if (!j) return;
+        setReportGenJob(j);
+        if (j.chapters && Object.keys(j.chapters).length > 0) {
+          applyAiGeneratedBundle(j.chapters, j.targetChapter);
+        }
+        if (j.status === 'COMPLETED' || j.status === 'FAILED') {
+          stopAiJobPolling();
+          setGeneratingChapterKey(null);
+          aiJobLaunchLockRef.current = false;
+          if (j.status === 'COMPLETED') {
+            setExportNotice(
+              `AI Report Synthesis completed (${j.chapters?.aiProviderUsed === 'deterministic' ? 'Grounded Data Engine' : `AI: ${j.chapters?.aiProviderUsed || 'Groq'} / ${j.chapters?.aiModelUsed || ''}`}).`
+            );
+          } else {
+            setExportError(j.errorMessage || 'Background AI report generation failed.');
+          }
+        }
+      } catch {}
+    }, 1400);
+  };
+
+  useEffect(() => {
+    if (!projectId || !activeDatasetId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/reports/generate?projectId=${projectId}&datasetId=${activeDatasetId}`);
+        const data = await res.json();
+        if (cancelled) return;
+        if (data?.activeJob) {
+          setReportGenJob(data.activeJob);
+          setGeneratingChapterKey(data.activeJob.targetChapter || 'all');
+          pollReportGenerationJob(data.activeJob.id);
+        } else if (data?.latestCompleted?.chapters) {
+          setReportGenJob(data.latestCompleted);
+          applyAiGeneratedBundle(data.latestCompleted.chapters);
+        }
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, activeDatasetId]);
+
+  const handleLaunchAiReportGeneration = async (chapter: string = 'all') => {
+    if (!primaryDataset || aiJobLaunchLockRef.current) return;
+    aiJobLaunchLockRef.current = true;
+    setGeneratingChapterKey(chapter);
+    setExportError(null);
+    setExportNotice(null);
+
+    try {
+      const existingBundle = {
+        keywords,
+        abstract: abstractText,
+        introduction: introText,
+        researchGap: researchGapText,
+        objectives: objectivesText,
+        hypotheses: hypothesesText,
+        literatureReview: litReviewText,
+        materialsMethods: materialsMethodsText,
+        edaNarrative: edaNarrativeText,
+        mlNarrative: mlNarrativeText,
+        discussion: discussionText,
+        limitations: limitationsText,
+        conclusion: conclusionText,
+        verifiedReferences: referencesList,
+      };
+      const res = await fetch('/api/reports/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          datasetId: primaryDataset.id,
+          chapter,
+          writingMode,
+          preserveChapters: chapter === 'all' && preserveEditedChapters ? manuallyEditedChapters : [],
+          existingBundle,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to queue AI report generation');
+      setReportGenJob(data.job);
+      pollReportGenerationJob(data.job.id);
+    } catch (err: any) {
+      setExportError(err.message || 'Failed to launch AI report generation');
+      setGeneratingChapterKey(null);
+      aiJobLaunchLockRef.current = false;
+    }
+  };
 
   const activeAnalyses = useMemo(
     () => datasetScopedAnalyses.filter((a: any) => selectedAnalysisIds.includes(a.id)),
@@ -470,7 +650,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         setFigureOrder(ids);
       }
       setExportNotice(
-        `Generated ${summary.generatedCount} figure(s) for "${summary.datasetName}" (${summary.alreadySavedCount} existing, ${summary.skippedCount} skipped cleanly).`
+        `Prepared ${summary.generatedCount} new and ${summary.alreadySavedCount} existing figure(s) for "${summary.datasetName}" (${summary.skippedCount} unsupported topologies excluded).`
       );
     } catch (err: any) {
       setExportError(err.message || 'Figure auto-generation failed');
@@ -763,6 +943,8 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
           objectives: objectivesText,
           hypotheses: hypothesesText,
           materialsMethods: materialsMethodsText,
+          edaNarrative: edaNarrativeText,
+          mlNarrative: mlNarrativeText,
           discussion: discussionText,
           limitations: limitationsText,
           conclusion: conclusionText,
@@ -844,6 +1026,8 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         objectives: objectivesText,
         hypotheses: hypothesesText,
         materialsMethods: materialsMethodsText,
+        edaNarrative: edaNarrativeText,
+        mlNarrative: mlNarrativeText,
         datasetsTable: primaryDataset
           ? [
               {
@@ -987,6 +1171,8 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         objectivesText,
         hypothesesText,
         materialsMethodsText,
+        edaNarrativeText,
+        mlNarrativeText,
         discussionText,
         limitationsText,
         conclusionText,
@@ -1063,6 +1249,8 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         objectivesText,
         hypothesesText,
         materialsMethodsText,
+        edaNarrativeText,
+        mlNarrativeText,
         discussionText,
         limitationsText,
         conclusionText,
@@ -1245,12 +1433,26 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
 
           <button
             type="button"
+            onClick={() => handleLaunchAiReportGeneration('all')}
+            disabled={Boolean(generatingChapterKey) || !primaryDataset}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0A0A0A] text-white font-semibold text-xs hover:bg-neutral-800 transition-all disabled:opacity-50 shadow-sm"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>
+              {generatingChapterKey === 'all'
+                ? `AI Generating (${reportGenJob?.progressPct ?? 10}%)...`
+                : 'Generate AI Chapters'}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleGenerateAllApplicableFigures}
             disabled={autoGenerating || !primaryDataset}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#0A0A0A] font-semibold text-xs border border-neutral-300 hover:border-[#0A0A0A] transition-all disabled:opacity-50"
           >
             <Wand2 className="w-3.5 h-3.5" />
-            <span>{autoGenerating ? 'Generating Figures...' : 'Generate All Applicable Figures'}</span>
+            <span>{autoGenerating ? 'Generating Figures...' : 'Generate Figures'}</span>
           </button>
 
           <button
@@ -1389,6 +1591,138 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
             </button>
           );
         })}
+      </div>
+
+      {/* 6-Stage Research Report Workflow & Async Background Generation Status */}
+      <div className="no-print bg-white border border-neutral-200 rounded-2xl p-4 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#0A0A0A]">
+              Scientific Report Workflow Stages
+            </div>
+            <div className="text-[10px] font-mono text-neutral-500">
+              AI Prose Mode via Groq • Select Concise, Standard, or Detailed Humanized Research
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-full border border-neutral-300 bg-[#FAFAFA] p-0.5 text-[10px] font-mono">
+              {(
+                [
+                  { id: 'concise_academic', label: 'Concise' },
+                  { id: 'standard_academic', label: 'Standard' },
+                  { id: 'detailed_research', label: 'Detailed Research' },
+                ] as const
+              ).map((wm) => (
+                <button
+                  key={wm.id}
+                  type="button"
+                  onClick={() => setWritingMode(wm.id)}
+                  className={`px-2.5 py-1 rounded-full font-semibold transition-colors ${
+                    writingMode === wm.id
+                      ? 'bg-[#0A0A0A] text-white'
+                      : 'text-neutral-700 hover:text-[#0A0A0A]'
+                  }`}
+                >
+                  {wm.label}
+                </button>
+              ))}
+            </div>
+            {manuallyEditedChapters.length > 0 && (
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-100 border border-[#0A0A0A] text-[10px] font-mono cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={preserveEditedChapters}
+                  onChange={(e) => setPreserveEditedChapters(e.target.checked)}
+                  className="accent-[#0A0A0A]"
+                />
+                <span>Preserve {manuallyEditedChapters.length} Manual Edit(s)</span>
+              </label>
+            )}
+            {activeModels.length === 0 && (
+              <Link
+                href={`/projects/${projectId}/ml${primaryDataset ? `?datasetId=${primaryDataset.id}` : ''}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-neutral-100 border border-[#0A0A0A] text-[#0A0A0A] text-[11px] font-semibold hover:bg-neutral-200"
+              >
+                <Cpu className="w-3.5 h-3.5" />
+                <span>Run AutoML First</span>
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => handleLaunchAiReportGeneration('abstract')}
+              disabled={Boolean(generatingChapterKey) || !primaryDataset}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[#0A0A0A] text-[11px] font-semibold disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${generatingChapterKey === 'abstract' ? 'animate-spin' : ''}`} />
+              <span>{generatingChapterKey === 'abstract' ? 'Updating Abstract...' : 'Regenerate Abstract with ML Results'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px] font-mono">
+          <div className={`p-2 rounded-xl border ${primaryDataset ? 'bg-[#FAFAFA] border-[#0A0A0A] text-[#0A0A0A]' : 'bg-white border-neutral-200 text-neutral-500'}`}>
+            <div className="font-bold">1. Analyze Dataset</div>
+            <div className="text-[10px] truncate">{primaryDataset ? `${primaryDataset.rowCount}×${primaryDataset.columnCount}` : 'Pending'}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => router.push(`/projects/${projectId}/ml${primaryDataset ? `?datasetId=${primaryDataset.id}` : ''}`)}
+            className={`p-2 rounded-xl border text-left ${activeModels.length > 0 ? 'bg-[#FAFAFA] border-[#0A0A0A] text-[#0A0A0A]' : 'bg-white border-neutral-200 text-neutral-600 hover:border-[#0A0A0A]'}`}
+          >
+            <div className="font-bold">2. Run AutoML</div>
+            <div className="text-[10px]">{activeModels.length > 0 ? `${activeModels.length} model(s) ready` : 'Click to run →'}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleLaunchAiReportGeneration('all')}
+            disabled={Boolean(generatingChapterKey) || !primaryDataset}
+            className={`p-2 rounded-xl border text-left ${reportGenJob?.status === 'COMPLETED' ? 'bg-[#FAFAFA] border-[#0A0A0A] text-[#0A0A0A]' : 'bg-[#0A0A0A] text-white border-[#0A0A0A]'}`}
+          >
+            <div className="font-bold">3. AI Chapters</div>
+            <div className="text-[10px]">{generatingChapterKey ? `${reportGenJob?.progressPct ?? 5}% ${reportGenJob?.status || ''}` : reportGenJob?.status === 'COMPLETED' ? 'AI Synthesized ✓' : 'Generate AI →'}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveStep(4)}
+            className={`p-2 rounded-xl border text-left ${validationReport.overallReadyForExport ? 'bg-[#FAFAFA] border-[#0A0A0A] text-[#0A0A0A]' : 'bg-white border-neutral-300 text-[#0A0A0A]'}`}
+          >
+            <div className="font-bold">4. Validate Report</div>
+            <div className="text-[10px]">{validationReport.overallReadyForExport ? 'All Checks Pass ✓' : `${validationReport.missingItemsWarnings.length + blockedFigures.length} notice(s)`}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveStep(5)}
+            className={`p-2 rounded-xl border text-left ${activeStep === 5 ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]' : 'bg-white border-neutral-200 text-[#0A0A0A] hover:border-[#0A0A0A]'}`}
+          >
+            <div className="font-bold">5. Preview</div>
+            <div className="text-[10px]">{validatedFigures.length} fig • {enabledSectionsCount} sec</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveStep(6)}
+            className={`p-2 rounded-xl border text-left ${activeStep === 6 ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]' : 'bg-white border-neutral-200 text-[#0A0A0A] hover:border-[#0A0A0A]'}`}
+          >
+            <div className="font-bold">6. Export</div>
+            <div className="text-[10px]">PDF / DOCX / HTML</div>
+          </button>
+        </div>
+
+        {(reportGenJob?.status === 'QUEUED' || reportGenJob?.status === 'PROCESSING') && (
+          <div className="space-y-1.5 pt-1">
+            <div className="flex items-center justify-between text-[11px] font-mono text-[#0A0A0A]">
+              <span>
+                <strong>{reportGenJob.status}:</strong> {reportGenJob.currentStage}
+              </span>
+              <span className="font-bold">{reportGenJob.progressPct}%</span>
+            </div>
+            <div className="w-full h-1.5 bg-neutral-200 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#0A0A0A] transition-all duration-300"
+                style={{ width: `${Math.max(4, Math.min(100, reportGenJob.progressPct || 4))}%` }}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Inline Quick Customizer Drawer when open on Live Preview (Step 5) */}
@@ -1678,6 +2012,10 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
               setHypothesesText,
               materialsMethodsText,
               setMaterialsMethodsText,
+              edaNarrativeText,
+              setEdaNarrativeText,
+              mlNarrativeText,
+              setMlNarrativeText,
               discussionText,
               setDiscussionText,
               limitationsText,
@@ -1687,6 +2025,10 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
               keywords,
               setKeywords,
             }}
+            writingMode={writingMode}
+            setWritingMode={setWritingMode}
+            manuallyEditedChapters={manuallyEditedChapters}
+            onMarkChapterEdited={markChapterManuallyEdited}
             savedConfigs={savedReportConfigs}
             onSaveConfig={handleSaveCustomConfiguration}
             onLoadConfig={handleLoadCustomConfiguration}
@@ -2172,9 +2514,20 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         {/* 2 & 3. EXECUTIVE ABSTRACT & KEYWORDS */}
         {enabledSections['abstract'] !== false && (
           <div className="report-card space-y-2">
-            <h2 className="font-sans font-black text-sm uppercase tracking-wider border-b border-neutral-200 pb-1">
-              Executive Abstract
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-1">
+              <h2 className="font-sans font-black text-sm uppercase tracking-wider">
+                Executive Abstract
+              </h2>
+              <button
+                type="button"
+                onClick={() => handleLaunchAiReportGeneration('abstract')}
+                disabled={Boolean(generatingChapterKey)}
+                className="no-print inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono font-semibold text-[#0A0A0A] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-2.5 h-2.5 ${generatingChapterKey === 'abstract' ? 'animate-spin' : ''}`} />
+                <span>{generatingChapterKey === 'abstract' ? 'Regenerating...' : 'Regenerate Abstract with ML Results'}</span>
+              </button>
+            </div>
             <p className="text-xs sm:text-sm leading-relaxed text-justify bg-[#FAFAFA] p-4 border-l-4 border-[#0A0A0A]">
               {abstractText}
             </p>
@@ -2222,10 +2575,10 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                   <li>• Table 4.2: Complete Variable Dictionary</li>
                 )}
                 {enabledSections['statisticalAnalysis'] !== false && (
-                  <li>• Table 5.1: Hypothesis Test Summary ({activeAnalyses.length} tests)</li>
+                  <li>• Table 4.3: Hypothesis Test Summary ({activeAnalyses.length} tests)</li>
                 )}
                 {enabledSections['mlDiagnostics'] !== false && (
-                  <li>• Table 6.1–6.2: ML Evaluation &amp; Holdout Diagnostics ({activeModels.length} models)</li>
+                  <li>• Table 5.1–5.2: ML Benchmark Comparison &amp; Holdout Diagnostics ({activeModels.length} models)</li>
                 )}
               </ul>
               <div className="pt-1 text-[10px] font-mono text-neutral-600">
@@ -2238,9 +2591,20 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         {/* CHAPTER 1: INTRODUCTION */}
         {enabledSections['introduction'] !== false && (
           <div className="report-card space-y-3">
-            <h2 className="font-sans font-black text-base uppercase border-b-2 border-[#0A0A0A] pb-1">
-              Chapter 1: Introduction{contentOptions.includeObjectivesAndHypotheses ? ', Objectives & Research Hypotheses' : ''}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0A0A0A] pb-1">
+              <h2 className="font-sans font-black text-base uppercase">
+                Chapter 1: Introduction{contentOptions.includeObjectivesAndHypotheses ? ', Objectives & Research Hypotheses' : ''}
+              </h2>
+              <button
+                type="button"
+                onClick={() => handleLaunchAiReportGeneration('introduction')}
+                disabled={Boolean(generatingChapterKey)}
+                className="no-print inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono text-[#0A0A0A] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-2.5 h-2.5 ${generatingChapterKey === 'introduction' ? 'animate-spin' : ''}`} />
+                <span>{generatingChapterKey === 'introduction' ? 'Regenerating...' : 'Regenerate Ch. 1'}</span>
+              </button>
+            </div>
             <p className="text-xs leading-relaxed whitespace-pre-line text-justify">{introText}</p>
             {contentOptions.includeObjectivesAndHypotheses && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -2260,9 +2624,25 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         {/* CHAPTER 2: LITERATURE REVIEW */}
         {enabledSections['literatureReview'] !== false && (
           <div className="report-card space-y-2">
-            <h2 className="font-sans font-black text-base uppercase border-b-2 border-[#0A0A0A] pb-1">
-              Chapter 2: Literature Review &amp; Methodological Rationale
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0A0A0A] pb-1">
+              <h2 className="font-sans font-black text-base uppercase">
+                Chapter 2: Literature Review &amp; Verified Academic Context
+              </h2>
+              <button
+                type="button"
+                onClick={() => handleLaunchAiReportGeneration('literatureReview')}
+                disabled={Boolean(generatingChapterKey)}
+                className="no-print inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono text-[#0A0A0A] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-2.5 h-2.5 ${generatingChapterKey === 'literatureReview' ? 'animate-spin' : ''}`} />
+                <span>{generatingChapterKey === 'literatureReview' ? 'Regenerating...' : 'Regenerate Ch. 2'}</span>
+              </button>
+            </div>
+            {needsSourceVerification && verificationNotice && (
+              <div className="p-2.5 rounded-lg bg-neutral-100 border border-[#0A0A0A] text-[11px] font-mono text-[#0A0A0A]">
+                {verificationNotice}
+              </div>
+            )}
             <p className="text-xs leading-relaxed whitespace-pre-line text-justify">{litReviewText}</p>
           </div>
         )}
@@ -2270,9 +2650,20 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         {/* CHAPTER 3: MATERIALS & METHODS */}
         {enabledSections['materialsMethods'] !== false && (
           <div className="report-card space-y-3">
-            <h2 className="font-sans font-black text-base uppercase border-b-2 border-[#0A0A0A] pb-1">
-              Chapter 3: Materials, Methods &amp; Dataset Governance
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0A0A0A] pb-1">
+              <h2 className="font-sans font-black text-base uppercase">
+                Chapter 3: Research Methodology &amp; Dataset Governance
+              </h2>
+              <button
+                type="button"
+                onClick={() => handleLaunchAiReportGeneration('materialsMethods')}
+                disabled={Boolean(generatingChapterKey)}
+                className="no-print inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono text-[#0A0A0A] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-2.5 h-2.5 ${generatingChapterKey === 'materialsMethods' ? 'animate-spin' : ''}`} />
+                <span>{generatingChapterKey === 'materialsMethods' ? 'Regenerating...' : 'Regenerate Ch. 3'}</span>
+              </button>
+            </div>
             <p className="text-xs leading-relaxed whitespace-pre-line text-justify">{materialsMethodsText}</p>
             {primaryDataset && contentOptions.includeDatasetQualityTable && (
               <div className="overflow-x-auto rounded-lg border border-neutral-200">
@@ -2314,12 +2705,25 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         )}
 
         {/* CHAPTER 4: EXPLORATORY DATA ANALYSIS */}
-        {(enabledSections['sampleCharacteristics'] !== false || enabledSections['variableDictionary'] !== false) &&
-          (baselineRows.length > 0 || dictionaryRows.length > 0) && (
-            <div className="report-card space-y-3">
-              <h2 className="font-sans font-black text-base uppercase border-b-2 border-[#0A0A0A] pb-1">
-                Chapter 4: Exploratory Data Analysis — Descriptive Statistics &amp; Dictionary
-              </h2>
+        {(enabledSections['sampleCharacteristics'] !== false || enabledSections['variableDictionary'] !== false || enabledSections['statisticalAnalysis'] !== false) && (
+            <div className="report-card space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0A0A0A] pb-1">
+                <h2 className="font-sans font-black text-base uppercase">
+                  Chapter 4: Exploratory Data Analysis &amp; Statistical Findings
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => handleLaunchAiReportGeneration('edaNarrative')}
+                  disabled={Boolean(generatingChapterKey)}
+                  className="no-print inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono text-[#0A0A0A] disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-2.5 h-2.5 ${generatingChapterKey === 'edaNarrative' ? 'animate-spin' : ''}`} />
+                  <span>{generatingChapterKey === 'edaNarrative' ? 'Regenerating...' : 'Regenerate Ch. 4'}</span>
+                </button>
+              </div>
+              {edaNarrativeText && (
+                <p className="text-xs leading-relaxed whitespace-pre-line text-justify">{edaNarrativeText}</p>
+              )}
               {enabledSections['sampleCharacteristics'] !== false && baselineRows.length > 0 && (
                 <>
                   <div className="text-[11px] font-mono font-bold">
@@ -2384,12 +2788,12 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
             </div>
           )}
 
-        {/* CHAPTER 5: STATISTICAL ANALYSIS */}
+        {/* 4.3 STATISTICAL HYPOTHESIS TESTS */}
         {enabledSections['statisticalAnalysis'] !== false && (
           <div className="report-card space-y-3">
-            <h2 className="font-sans font-black text-base uppercase border-b-2 border-[#0A0A0A] pb-1">
-              Chapter 5: Empirical Statistical Analysis ({activeAnalyses.length} Tests)
-            </h2>
+            <h3 className="font-sans font-black text-sm uppercase border-b border-neutral-300 pb-1">
+              4.3 Empirical Statistical Hypothesis Analysis ({activeAnalyses.length} Tests)
+            </h3>
             {activeAnalyses.length === 0 ? (
               <p className="text-xs font-mono text-neutral-600 italic">
                 No saved statistical hypothesis tests linked to &ldquo;{primaryDataset?.name}&rdquo;. Run tests in Statistical Analysis to embed verified APA results here.
@@ -2404,7 +2808,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                   return (
                     <div key={a.id} className="p-3.5 rounded-xl bg-[#FAFAFA] border border-neutral-200 text-xs space-y-1.5">
                       <div className="font-bold uppercase">
-                        Analysis 5.{idx + 1}: {a.title} ({a.analysisType})
+                        Analysis 4.{idx + 1}: {a.title} ({a.analysisType})
                       </div>
                       {r.apaString && <div className="italic bg-white p-2.5 border-l-2 border-[#0A0A0A]">{r.apaString}</div>}
                       {contentOptions.includeStatInterpretations && a.interpretation && <div>{a.interpretation}</div>}
@@ -2416,18 +2820,103 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
           </div>
         )}
 
-        {/* CHAPTER 6: MACHINE LEARNING ANALYSIS */}
+        {/* CHAPTER 5: MACHINE LEARNING RESULTS & COMPARISON */}
         {enabledSections['mlDiagnostics'] !== false && (
           <div className="report-card space-y-4">
-            <h2 className="font-sans font-black text-base uppercase border-b-2 border-[#0A0A0A] pb-1">
-              Chapter 6: Machine Learning Analysis &amp; Holdout Validation ({activeModels.length} Models)
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0A0A0A] pb-1">
+              <h2 className="font-sans font-black text-base uppercase">
+                Chapter 5: Machine Learning Results &amp; Benchmark Comparison ({activeModels.length} Models)
+              </h2>
+              <button
+                type="button"
+                onClick={() => handleLaunchAiReportGeneration('mlNarrative')}
+                disabled={Boolean(generatingChapterKey)}
+                className="no-print inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono text-[#0A0A0A] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-2.5 h-2.5 ${generatingChapterKey === 'mlNarrative' ? 'animate-spin' : ''}`} />
+                <span>{generatingChapterKey === 'mlNarrative' ? 'Regenerating...' : 'Regenerate Ch. 5'}</span>
+              </button>
+            </div>
+            {mlNarrativeText && (
+              <p className="text-xs leading-relaxed whitespace-pre-line text-justify">{mlNarrativeText}</p>
+            )}
             {activeModels.length === 0 ? (
-              <p className="text-xs font-mono text-neutral-600 italic">
-                No trained ML model is attached to &ldquo;{primaryDataset?.name}&rdquo; yet.
-              </p>
+              <div className="p-4 rounded-xl bg-[#FAFAFA] border border-neutral-300 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs font-mono text-neutral-700">
+                  No trained ML model is attached to &ldquo;{primaryDataset?.name}&rdquo; yet. Execute AutoML Studio to train and verify models on the real target variable.
+                </p>
+                <Link
+                  href={`/projects/${projectId}/ml${primaryDataset ? `?datasetId=${primaryDataset.id}` : ''}`}
+                  className="no-print px-3.5 py-1.5 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold"
+                >
+                  Open AutoML Studio →
+                </Link>
+              </div>
             ) : (
-              activeModels.map((m: any, mIdx: number) => {
+              <>
+                {/* Model Benchmark Comparison Table */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-mono font-bold">
+                    Table 5.1: Machine Learning Model Comparison Table ({activeModels.length} Evaluated Models)
+                  </div>
+                  <div className="overflow-x-auto rounded-lg border border-neutral-200">
+                    <table className="scientific-table w-full text-xs">
+                      <thead>
+                        <tr>
+                          <th>Model</th>
+                          <th>Target</th>
+                          <th>Acc / R²</th>
+                          <th>Precision</th>
+                          <th>Recall</th>
+                          <th>F1 / RMSE</th>
+                          <th>ROC-AUC</th>
+                          <th>PR-AUC / MAE</th>
+                        </tr>
+                      </thead>
+                      <tbody className="font-mono text-[11px]">
+                        {activeModels.map((m: any) => {
+                          let mt: any = {};
+                          try {
+                            mt = typeof m.metrics === 'string' ? JSON.parse(m.metrics) : m.metrics || {};
+                          } catch {}
+                          return (
+                            <tr key={`tbl-${m.id}`}>
+                              <td className="font-sans font-bold">
+                                {m.name} {mt.isRecommended ? '★' : ''}
+                              </td>
+                              <td>{m.targetColumn || mt.targetColumn || '—'}</td>
+                              <td>
+                                {isNum(mt.accuracy)
+                                  ? `${(mt.accuracy * 100).toFixed(1)}%`
+                                  : isNum(mt.r2)
+                                    ? `R²=${mt.r2.toFixed(3)}`
+                                    : '—'}
+                              </td>
+                              <td>{isNum(mt.precision) ? mt.precision.toFixed(3) : '—'}</td>
+                              <td>{isNum(mt.recall) ? mt.recall.toFixed(3) : '—'}</td>
+                              <td>
+                                {isNum(mt.f1Score)
+                                  ? mt.f1Score.toFixed(3)
+                                  : isNum(mt.rmse)
+                                    ? mt.rmse.toFixed(3)
+                                    : '—'}
+                              </td>
+                              <td>{isNum(mt.rocAuc) ? mt.rocAuc.toFixed(3) : '—'}</td>
+                              <td>
+                                {isNum(mt.prAuc)
+                                  ? mt.prAuc.toFixed(3)
+                                  : isNum(mt.mae)
+                                    ? mt.mae.toFixed(3)
+                                    : '—'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                {activeModels.map((m: any, mIdx: number) => {
                 let metrics: any = {};
                 let fi: any[] = [];
                 try {
@@ -2439,7 +2928,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-2">
                       <div>
                         <span className="font-bold text-sm uppercase text-[#0A0A0A]">
-                          Model 6.{mIdx + 1}: {m.name}
+                          Model 5.{mIdx + 1}: {m.name}
                         </span>
                         <span className="ml-2 font-mono text-[10px] text-neutral-600">
                           {String(m.algorithm || '').toUpperCase()} • Target: {m.targetColumn || m.taskType}
@@ -2544,6 +3033,42 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                       </ElementErrorBoundary>
                     )}
 
+                    {metrics.classificationReport && Array.isArray(metrics.classificationReport.perClass) && metrics.classificationReport.perClass.length > 0 && (
+                      <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
+                        <table className="scientific-table w-full text-[11px]">
+                          <thead>
+                            <tr>
+                              <th>Class</th>
+                              <th>Precision</th>
+                              <th>Recall</th>
+                              <th>F1-Score</th>
+                              <th>Support</th>
+                            </tr>
+                          </thead>
+                          <tbody className="font-mono">
+                            {metrics.classificationReport.perClass.map((clsRow: any, cIdx: number) => (
+                              <tr key={cIdx}>
+                                <td className="font-sans font-semibold">{clsRow.label}</td>
+                                <td>{isNum(clsRow.precision) ? clsRow.precision.toFixed(3) : '—'}</td>
+                                <td>{isNum(clsRow.recall) ? clsRow.recall.toFixed(3) : '—'}</td>
+                                <td>{isNum(clsRow.f1Score) ? clsRow.f1Score.toFixed(3) : '—'}</td>
+                                <td>{clsRow.support ?? '—'}</td>
+                              </tr>
+                            ))}
+                            {metrics.classificationReport.weightedAvg && (
+                              <tr className="bg-[#FAFAFA] font-bold">
+                                <td className="font-sans">Weighted Avg</td>
+                                <td>{isNum(metrics.classificationReport.weightedAvg.precision) ? metrics.classificationReport.weightedAvg.precision.toFixed(3) : '—'}</td>
+                                <td>{isNum(metrics.classificationReport.weightedAvg.recall) ? metrics.classificationReport.weightedAvg.recall.toFixed(3) : '—'}</td>
+                                <td>{isNum(metrics.classificationReport.weightedAvg.f1Score) ? metrics.classificationReport.weightedAvg.f1Score.toFixed(3) : '—'}</td>
+                                <td>{metrics.classificationReport.weightedAvg.support ?? '—'}</td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
                     {contentOptions.includeMlFeatureImportance && Array.isArray(fi) && fi.length > 0 && (
                       <div>
                         <div className="font-mono font-bold text-[10px] uppercase mb-1">Top Predictor Features:</div>
@@ -2562,17 +3087,18 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                     )}
                   </div>
                 );
-              })
+              })}
+              </>
             )}
           </div>
         )}
 
-        {/* CHAPTER 7: RESULTS & FIGURE GALLERY */}
+        {/* 5.3 VALIDATED SCIENTIFIC FIGURE GALLERY */}
         {enabledSections['figures'] !== false && (
           <div className="report-card space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0A0A0A] pb-1">
               <h2 className="font-sans font-black text-base uppercase">
-                Chapter 7: Results &amp; Complete Scientific Figure Gallery ({validatedFigures.length} Validated Figures)
+                5.3 Complete Scientific Figure Gallery ({validatedFigures.length} Validated Figures)
               </h2>
               <span className="text-[10px] font-mono text-neutral-500 shrink-0">SHARED FIGURE STUDIO ENGINE v2.0.0</span>
             </div>
@@ -2675,12 +3201,23 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
             </div>
           ))}
 
-        {/* CHAPTER 8 & 9 */}
+        {/* CHAPTER 6 & 7: DISCUSSION & CONCLUSION */}
         {enabledSections['discussion'] !== false && (
           <div className="report-card space-y-3">
-            <h2 className="font-sans font-black text-base uppercase border-b-2 border-[#0A0A0A] pb-1">
-              Chapter 8: Discussion &amp; Methodological Limitations
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0A0A0A] pb-1">
+              <h2 className="font-sans font-black text-base uppercase">
+                Chapter 6: Discussion &amp; Methodological Limitations
+              </h2>
+              <button
+                type="button"
+                onClick={() => handleLaunchAiReportGeneration('discussion')}
+                disabled={Boolean(generatingChapterKey)}
+                className="no-print inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono text-[#0A0A0A] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-2.5 h-2.5 ${generatingChapterKey === 'discussion' ? 'animate-spin' : ''}`} />
+                <span>{generatingChapterKey === 'discussion' ? 'Regenerating...' : 'Regenerate Ch. 6'}</span>
+              </button>
+            </div>
             <p className="text-xs leading-relaxed text-justify whitespace-pre-line">{discussionText}</p>
             {limitationsText && (
               <div className="p-3.5 rounded-xl bg-[#FAFAFA] border border-neutral-200 text-xs whitespace-pre-line">
@@ -2692,9 +3229,20 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
 
         {enabledSections['conclusion'] !== false && (
           <div className="report-card space-y-2">
-            <h2 className="font-sans font-black text-base uppercase border-b-2 border-[#0A0A0A] pb-1">
-              Chapter 9: Conclusion &amp; Future Research Directions
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0A0A0A] pb-1">
+              <h2 className="font-sans font-black text-base uppercase">
+                Chapter 7: Conclusion &amp; Future Scope
+              </h2>
+              <button
+                type="button"
+                onClick={() => handleLaunchAiReportGeneration('conclusion')}
+                disabled={Boolean(generatingChapterKey)}
+                className="no-print inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono text-[#0A0A0A] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-2.5 h-2.5 ${generatingChapterKey === 'conclusion' ? 'animate-spin' : ''}`} />
+                <span>{generatingChapterKey === 'conclusion' ? 'Regenerating...' : 'Regenerate Ch. 7'}</span>
+              </button>
+            </div>
             <p className="text-xs leading-relaxed text-justify whitespace-pre-line">{conclusionText}</p>
           </div>
         )}

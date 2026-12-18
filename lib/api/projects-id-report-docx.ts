@@ -60,6 +60,8 @@ export async function POST(
       objectives = '',
       hypotheses = '',
       materialsMethods = '',
+      edaNarrative = '',
+      mlNarrative = '',
       datasetDescription = '',
       datasetsTable = [],
       sampleCharacteristicsTable = [],
@@ -366,47 +368,51 @@ export async function POST(
       }
     }
 
-    // Chapter 4: Exploratory Data Analysis (Table 1 & Table 2)
-    if (isEnabled('sampleCharacteristics') && sampleCharacteristicsTable.length > 0) {
-      children.push(
-        createHeading1('CHAPTER 4: EXPLORATORY DATA ANALYSIS'),
-        createHeading2('Table 4.1: Baseline Descriptive Characteristics'),
-        createTable(
-          ['Variable', 'Type', 'Central Tendency', 'Dispersion', 'Range / Classes', 'Missing'],
-          sampleCharacteristicsTable.map((row: any) => [
-            row.variable,
-            row.type,
-            row.summary,
-            row.dispersion,
-            row.rangeOrCategories,
-            row.missing,
-          ])
-        ),
-        new Paragraph({ text: '', spacing: { after: 180 } })
-      );
+    // Chapter 4: Exploratory Data Analysis (Narrative, Table 1, Table 2 & Statistical Tests)
+    if (isEnabled('sampleCharacteristics') || isEnabled('variableDictionary') || isEnabled('statisticalAnalysis')) {
+      children.push(createHeading1('CHAPTER 4: EXPLORATORY DATA ANALYSIS & STATISTICAL FINDINGS'));
+      if (edaNarrative) {
+        children.push(...createParagraphs(edaNarrative));
+      }
+      if (isEnabled('sampleCharacteristics') && sampleCharacteristicsTable.length > 0) {
+        children.push(
+          createHeading2('Table 4.1: Baseline Descriptive Characteristics'),
+          createTable(
+            ['Variable', 'Type', 'Central Tendency', 'Dispersion', 'Range / Classes', 'Missing'],
+            sampleCharacteristicsTable.map((row: any) => [
+              row.variable,
+              row.type,
+              row.summary,
+              row.dispersion,
+              row.rangeOrCategories,
+              row.missing,
+            ])
+          ),
+          new Paragraph({ text: '', spacing: { after: 180 } })
+        );
+      }
+      if (isEnabled('variableDictionary') && variableDictionaryTable.length > 0) {
+        children.push(
+          createHeading2('Table 4.2: Complete Variable Dictionary'),
+          createTable(
+            ['Variable Name', 'Type', 'Role', 'Missing', 'Domain / Range', 'Description'],
+            variableDictionaryTable.map((row: any) => [
+              row.name,
+              row.type,
+              row.role,
+              row.missingRate,
+              row.domainOrRange,
+              row.description,
+            ])
+          ),
+          new Paragraph({ text: '', spacing: { after: 180 } })
+        );
+      }
     }
 
-    if (isEnabled('variableDictionary') && variableDictionaryTable.length > 0) {
-      children.push(
-        createHeading2('Table 4.2: Complete Variable Dictionary'),
-        createTable(
-          ['Variable Name', 'Type', 'Role', 'Missing', 'Domain / Range', 'Description'],
-          variableDictionaryTable.map((row: any) => [
-            row.name,
-            row.type,
-            row.role,
-            row.missingRate,
-            row.domainOrRange,
-            row.description,
-          ])
-        ),
-        new Paragraph({ text: '', spacing: { after: 180 } })
-      );
-    }
-
-    // Chapter 5: Statistical Analysis
+    // Statistical Hypothesis Tests (Subsection 4.3)
     if (isEnabled('statisticalAnalysis')) {
-      children.push(createHeading1('CHAPTER 5: EMPIRICAL STATISTICAL ANALYSIS'));
+      children.push(createHeading2('4.3 Empirical Statistical Hypothesis Testing'));
       if (statisticalAnalysis.length > 0) {
         statisticalAnalysis.forEach((a: any, idx: number) => {
           children.push(createHeading2(`Analysis 5.${idx + 1}: ${a.title}`));
@@ -431,17 +437,80 @@ export async function POST(
       }
     }
 
-    // Chapter 6: Machine Learning Analysis & Diagnostics
+    // Chapter 5: Machine Learning Results & Diagnostics
     if (isEnabled('mlDiagnostics')) {
-      children.push(createHeading1('CHAPTER 6: MACHINE LEARNING ANALYSIS & HOLDOUT EVALUATION'));
+      children.push(createHeading1('CHAPTER 5: MACHINE LEARNING RESULTS & HOLDOUT EVALUATION'));
+      if (mlNarrative) {
+        children.push(...createParagraphs(mlNarrative));
+      }
       if (mlModels.length > 0) {
+        // Model Comparison Table
+        children.push(
+          createHeading2(`Table 5.1: Machine Learning Benchmark Comparison (${mlModels.length} Model(s))`),
+          createTable(
+            ['Model', 'Target', 'Accuracy / R2', 'Precision', 'Recall', 'F1 / RMSE', 'ROC-AUC / MAE'],
+            mlModels.map((m: any) => {
+              const mt = m.metrics || {};
+              return [
+                m.name,
+                m.target || '—',
+                typeof mt.accuracy === 'number'
+                  ? `${(mt.accuracy * 100).toFixed(1)}%`
+                  : typeof mt.r2 === 'number'
+                    ? `R2=${mt.r2.toFixed(3)}`
+                    : '—',
+                typeof mt.precision === 'number' ? mt.precision.toFixed(3) : '—',
+                typeof mt.recall === 'number' ? mt.recall.toFixed(3) : '—',
+                typeof mt.f1Score === 'number'
+                  ? mt.f1Score.toFixed(3)
+                  : typeof mt.rmse === 'number'
+                    ? mt.rmse.toFixed(3)
+                    : '—',
+                typeof mt.rocAuc === 'number'
+                  ? mt.rocAuc.toFixed(3)
+                  : typeof mt.mae === 'number'
+                    ? mt.mae.toFixed(3)
+                    : '—',
+              ];
+            })
+          ),
+          new Paragraph({ text: '', spacing: { after: 140 } })
+        );
         mlModels.forEach((m: any, idx: number) => {
           children.push(
-            createHeading2(`Model 6.${idx + 1}: ${m.name}`),
+            createHeading2(`Model 5.${idx + 1}: ${m.name}`),
             ...createParagraphs(
               `Algorithm: ${m.algorithm?.toUpperCase()} | Task: ${m.taskType?.toUpperCase()} | Target Variable: ${m.target} | Holdout N = ${m.metrics?.confusionMatrix?.total ?? '—'}`
             )
           );
+          const clsRep = m.metrics?.classificationReport;
+          if (clsRep && Array.isArray(clsRep.perClass) && clsRep.perClass.length > 0) {
+            children.push(
+              createHeading2(`Classification Report — ${m.name}`),
+              createTable(
+                ['Class Label', 'Precision', 'Recall', 'F1-Score', 'Support'],
+                [
+                  ...clsRep.perClass.map((c: any) => [
+                    String(c.label),
+                    typeof c.precision === 'number' ? c.precision.toFixed(3) : '—',
+                    typeof c.recall === 'number' ? c.recall.toFixed(3) : '—',
+                    typeof c.f1Score === 'number' ? c.f1Score.toFixed(3) : '—',
+                    String(c.support ?? '—'),
+                  ]),
+                  ...(clsRep.weightedAvg
+                    ? [[
+                        'Weighted Avg',
+                        typeof clsRep.weightedAvg.precision === 'number' ? clsRep.weightedAvg.precision.toFixed(3) : '—',
+                        typeof clsRep.weightedAvg.recall === 'number' ? clsRep.weightedAvg.recall.toFixed(3) : '—',
+                        typeof clsRep.weightedAvg.f1Score === 'number' ? clsRep.weightedAvg.f1Score.toFixed(3) : '—',
+                        String(clsRep.weightedAvg.support ?? '—'),
+                      ]]
+                    : []),
+                ]
+              ),
+              new Paragraph({ text: '', spacing: { after: 120 } })
+            );
+          }
 
           const excludedKeys = new Set([
             'confusionMatrix',
@@ -539,9 +608,9 @@ export async function POST(
       }
     }
 
-    // Chapter 7: Complete Results & Exact Embedded Scientific Figures
+    // 5.3 Validated Scientific Figures
     if (isEnabled('figures')) {
-      children.push(createHeading1('CHAPTER 7: RESULTS & EMBEDDED SCIENTIFIC FIGURES'));
+      children.push(createHeading2('5.3 Embedded Scientific Figure Gallery'));
       if (results) children.push(...createParagraphs(results));
       if (figures.length > 0) {
         figures.forEach((fig: any, idx: number) => {
@@ -591,17 +660,17 @@ export async function POST(
         children.push(createHeading1(String(s.title || 'CUSTOM SECTION').toUpperCase()), ...createParagraphs(s.content));
       });
 
-    // Chapter 8 & 9: Discussion, Limitations, Conclusion
+    // Chapter 6 & 7: Discussion, Limitations, Conclusion
     if (isEnabled('discussion')) {
       children.push(
-        createHeading1('CHAPTER 8: DISCUSSION & LIMITATIONS'),
+        createHeading1('CHAPTER 6: DISCUSSION & LIMITATIONS'),
         ...createParagraphs(discussion),
-        ...(limitations ? [createHeading2('8.2 Methodological Limitations'), ...createParagraphs(limitations)] : [])
+        ...(limitations ? [createHeading2('6.2 Methodological Limitations'), ...createParagraphs(limitations)] : [])
       );
     }
 
     if (isEnabled('conclusion')) {
-      children.push(createHeading1('CHAPTER 9: CONCLUSION & FUTURE DIRECTIONS'), ...createParagraphs(conclusion));
+      children.push(createHeading1('CHAPTER 7: CONCLUSION & FUTURE SCOPE'), ...createParagraphs(conclusion));
     }
 
     // Custom Sections before references

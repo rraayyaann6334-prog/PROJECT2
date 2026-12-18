@@ -22,6 +22,7 @@ import * as projectsIdExportBundle from '@/lib/api/projects-id-export-bundle';
 import * as projectsIdReportDocx from '@/lib/api/projects-id-report-docx';
 import * as projectsIdSampleData from '@/lib/api/projects-id-sample-data';
 import * as reports from '@/lib/api/reports';
+import * as reportsGenerate from '@/lib/api/reports-generate';
 import * as reportsId from '@/lib/api/reports-id';
 import * as settings from '@/lib/api/settings';
 import * as statsId from '@/lib/api/stats-id';
@@ -146,10 +147,13 @@ async function dispatch(
   } else if (s0 === 'projects' && s1 && s2 === 'report' && s3 === 'docx' && slug.length === 4 && method === 'POST') {
     response = await projectsIdReportDocx.POST(req, ctx!);
 
-  // Reports routes
+  // Reports routes (static 'generate' before [id])
   } else if (s0 === 'reports' && slug.length === 1) {
     if (method === 'GET') response = await reports.GET(req);
     else if (method === 'POST') response = await reports.POST(req);
+  } else if (s0 === 'reports' && s1 === 'generate' && slug.length === 2) {
+    if (method === 'GET') response = await reportsGenerate.GET(req);
+    else if (method === 'POST') response = await reportsGenerate.POST(req);
   } else if (s0 === 'reports' && s1 && slug.length === 2) {
     if (method === 'GET') response = await reportsId.GET(req, ctx!);
     else if (method === 'PUT') response = await reportsId.PUT(req, ctx!);

@@ -29,11 +29,19 @@ def compute_supervised_explanations(
     if len(X_test) >= 8:
         try:
             scoring = "f1_weighted" if task_type == "classification" else "r2"
+            X_perm = X_test
+            y_perm = y_test
+            repeats_perm = 5
+            if len(X_test) > 800:
+                step_p = max(1, len(X_test) // 750)
+                X_perm = X_test.iloc[::step_p].copy() if hasattr(X_test, "iloc") else X_test[::step_p]
+                y_perm = y_test[::step_p]
+                repeats_perm = 3
             r = permutation_importance(
                 pipeline,
-                X_test,
-                y_test,
-                n_repeats=5,
+                X_perm,
+                y_perm,
+                n_repeats=repeats_perm,
                 random_state=42,
                 scoring=scoring,
                 n_jobs=1,

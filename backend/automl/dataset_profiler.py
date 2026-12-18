@@ -16,24 +16,30 @@ from .capabilities import sanitize_for_json
 _THOUSANDS_COMMA_RE = re.compile(r"^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$")
 _MISSING_TOKENS_RE = re.compile(r"^(?:\s*|na|n/a|nan|null|none|undefined|\?)$", re.IGNORECASE)
 
-TARGET_NAME_HINTS = {
+EXACT_TARGET_HINTS = {
+    "y",
     "target",
     "label",
     "class",
-    "y",
-    "outcome",
     "diagnosis",
-    "status",
     "survived",
     "fraud",
     "is_fraud",
-    "default",
     "churn",
+    "subscribed",
     "medv",
-    "price",
-    "value",
     "species",
     "variety",
+    "responder",
+    "malignant",
+}
+
+SECONDARY_TARGET_HINTS = {
+    "outcome",
+    "status",
+    "default",
+    "price",
+    "value",
     "magnitude",
     "mag",
     "temp",
@@ -43,11 +49,13 @@ TARGET_NAME_HINTS = {
     "sales",
     "demand",
     "score",
-    "responder",
-    "malignant",
     "disease",
     "risk",
 }
+
+TARGET_NAME_HINTS = EXACT_TARGET_HINTS | SECONDARY_TARGET_HINTS
+
+_TOKEN_SPLIT_RE = re.compile(r"[_\-.\s]+")
 
 ID_NAME_HINTS = {"id", "uuid", "index", "row_id", "record_id", "patient_id", "sample_id", "Unnamed: 0"}
 
@@ -69,6 +77,15 @@ def load_dataset(file_path: str, file_type: str | None = None) -> pd.DataFrame:
         df = pd.read_csv(file_path, sep="\t")
     else:
         df = pd.read_csv(file_path)
+        if df.shape[1] == 1:
+            for cand_sep in [";", "\t", "|"]:
+                try:
+                    probe = pd.read_csv(file_path, sep=cand_sep, nrows=5)
+                    if probe.shape[1] > 1:
+                        df = pd.read_csv(file_path, sep=cand_sep)
+                        break
+                except Exception:
+                    continue
 
     # Normalize common missing string tokens and empty cells to NaN
     df = df.replace(_MISSING_TOKENS_RE, np.nan, regex=True)
@@ -296,13 +313,20 @@ def profile_dataset(
             continue
 
         score = 30.0
-        lower = cname.lower()
+        lower = cname.lower().strip()
+        tokens = [t for t in _TOKEN_SPLIT_RE.split(lower) if len(t) > 1]
         reasons: list[str] = []
-        if lower in TARGET_NAME_HINTS or any(h in lower for h in TARGET_NAME_HINTS):
-            score += 38.0
+        if lower in EXACT_TARGET_HINTS:
+            score += 65.0
+            reasons.append("Matches canonical target variable name")
+        elif lower in SECONDARY_TARGET_HINTS:
+            score += 36.0
             reasons.append("Matches domain outcome/target naming convention")
+        elif any(tok in EXACT_TARGET_HINTS for tok in tokens) or any(tok in SECONDARY_TARGET_HINTS for tok in tokens):
+            score += 22.0
+            reasons.append("Matches tokenized target naming pattern")
         if cname == df.columns[-1]:
-            score += 18.0
+            score += 22.0
             reasons.append("Located in final table column (conventional target position)")
         if cinfo["missingPct"] < 5.0:
             score += 10.0

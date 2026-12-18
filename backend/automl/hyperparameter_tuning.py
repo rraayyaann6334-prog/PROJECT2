@@ -210,7 +210,28 @@ def tune_estimator_with_optuna(
 
     scoring = map_cv_scoring(task_type, primary_metric, is_binary)
     t0 = time.time()
-    n_fold_train = max(3, int(len(X_train) * 0.65))
+
+    X_opt, y_opt, opt_cv, opt_groups = X_train, y_train, cv_splitter, groups
+    if len(X_train) > 4500 and groups is None:
+        try:
+            from sklearn.model_selection import StratifiedKFold, KFold, train_test_split
+
+            if task_type == "classification" and is_binary or (task_type == "classification" and len(np.unique(y_train)) >= 2):
+                X_opt, _, y_opt, _ = train_test_split(
+                    X_train, y_train, train_size=4000, stratify=y_train, random_state=42
+                )
+                opt_cv = StratifiedKFold(n_splits=3, shuffle=True, random_state=42)
+            else:
+                step = max(1, len(X_train) // 4000)
+                X_opt = X_train.iloc[::step].copy() if hasattr(X_train, "iloc") else X_train[::step]
+                y_opt = y_train[::step]
+                opt_cv = KFold(n_splits=3, shuffle=True, random_state=42)
+        except Exception:
+            X_opt, y_opt, opt_cv = X_train, y_train, cv_splitter
+
+    n_fold_train = max(3, int(len(X_opt) * 0.65))
+    effective_timeout = min(timeout_sec, 9) if len(X_train) > 4500 else timeout_sec
+    effective_trials = min(n_trials, 4) if len(X_train) > 4500 else n_trials
 
     def objective(trial: Any) -> float:
         params = suggest_hyperparameters(trial, algo_id, max_neighbors=n_fold_train - 1)
@@ -231,10 +252,10 @@ def tune_estimator_with_optuna(
         )
         scores = cross_val_score(
             pipe,
-            X_train,
-            y_train,
-            cv=cv_splitter,
-            groups=groups,
+            X_opt,
+            y_opt,
+            cv=opt_cv,
+            groups=opt_groups,
             scoring=scoring,
             error_score=np.nan,
         )
@@ -248,7 +269,7 @@ def tune_estimator_with_optuna(
             direction="maximize",
             sampler=optuna_mod.samplers.TPESampler(seed=42),
         )
-        study.optimize(objective, n_trials=n_trials, timeout=timeout_sec, show_progress_bar=False)
+        study.optimize(objective, n_trials=effective_trials, timeout=effective_timeout, show_progress_bar=False)
         best_params = study.best_params if len(study.trials) > 0 and study.best_trial else {}
         return sanitize_for_json(best_params), {
             "tuningEngine": "Optuna TPE",

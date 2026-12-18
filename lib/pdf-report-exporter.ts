@@ -99,6 +99,8 @@ export interface PdfExportPayload {
     objectives: string;
     hypotheses: string;
     materialsMethods: string;
+    edaNarrative?: string;
+    mlNarrative?: string;
     discussion: string;
     limitations: string;
     conclusion: string;
@@ -547,29 +549,33 @@ export async function exportPublicationPdf(payload: PdfExportPayload) {
     }
   }
 
-  // ==================== CHAPTER 4: EXPLORATORY DATA ANALYSIS ====================
-  if (show('sampleCharacteristics') && baselineRows.length > 0) {
-    drawHeading('Chapter 4: Exploratory Data Analysis', 1);
-    drawTable(
-      `Table 4.1: Baseline Descriptive Statistics Across All Variables (N = ${primaryDataset?.rowCount || 0})`,
-      ['Variable', 'Type', 'Central Tendency', 'Dispersion', 'Range / Modalities', 'Missing'],
-      baselineRows.map((r) => [r.variable, r.type, r.summary, r.dispersion, r.rangeOrCategories, r.missing]),
-      [maxW * 0.21, maxW * 0.11, maxW * 0.17, maxW * 0.19, maxW * 0.21, maxW * 0.11]
-    );
+  // ==================== CHAPTER 4: EXPLORATORY DATA ANALYSIS & STATISTICAL FINDINGS ====================
+  if (show('sampleCharacteristics') || show('variableDictionary') || show('statisticalAnalysis')) {
+    drawHeading('Chapter 4: Exploratory Data Analysis & Statistical Findings', 1);
+    if (narratives.edaNarrative) {
+      drawParagraphs(narratives.edaNarrative);
+    }
+    if (show('sampleCharacteristics') && baselineRows.length > 0) {
+      drawTable(
+        `Table 4.1: Baseline Descriptive Statistics Across All Variables (N = ${primaryDataset?.rowCount || 0})`,
+        ['Variable', 'Type', 'Central Tendency', 'Dispersion', 'Range / Modalities', 'Missing'],
+        baselineRows.map((r) => [r.variable, r.type, r.summary, r.dispersion, r.rangeOrCategories, r.missing]),
+        [maxW * 0.21, maxW * 0.11, maxW * 0.17, maxW * 0.19, maxW * 0.21, maxW * 0.11]
+      );
+    }
+    if (show('variableDictionary') && dictionaryRows.length > 0) {
+      drawTable(
+        `Table 4.2: Complete Variable Dictionary (${dictionaryRows.length} Columns)`,
+        ['Variable', 'Type', 'Role', 'Missing', 'Domain / Range', 'Description'],
+        dictionaryRows.map((r) => [r.name, r.type, r.role, r.missingRate, r.domainOrRange, r.description]),
+        [maxW * 0.18, maxW * 0.1, maxW * 0.18, maxW * 0.08, maxW * 0.18, maxW * 0.28]
+      );
+    }
   }
 
-  if (show('variableDictionary') && dictionaryRows.length > 0) {
-    drawTable(
-      `Table 4.2: Complete Variable Dictionary (${dictionaryRows.length} Columns)`,
-      ['Variable', 'Type', 'Role', 'Missing', 'Domain / Range', 'Description'],
-      dictionaryRows.map((r) => [r.name, r.type, r.role, r.missingRate, r.domainOrRange, r.description]),
-      [maxW * 0.18, maxW * 0.1, maxW * 0.18, maxW * 0.08, maxW * 0.18, maxW * 0.28]
-    );
-  }
-
-  // ==================== CHAPTER 5: STATISTICAL ANALYSIS ====================
+  // ==================== 4.3 EMPIRICAL STATISTICAL HYPOTHESIS TESTS ====================
   if (show('statisticalAnalysis')) {
-    drawHeading('Chapter 5: Statistical Analysis & Hypothesis Testing', 1);
+    drawHeading('4.3 Inferential Statistical Hypothesis Testing', 2);
     if (analyses.length === 0) {
       drawParagraphs('No saved statistical hypothesis tests were linked to this dataset at report export time.');
     } else {
@@ -645,11 +651,14 @@ export async function exportPublicationPdf(payload: PdfExportPayload) {
     }
   }
 
-  // ==================== CHAPTER 6: MACHINE LEARNING ANALYSIS ====================
+  // ==================== CHAPTER 5: MACHINE LEARNING RESULTS & DIAGNOSTIC FIGURES ====================
   if (show('mlDiagnostics')) {
-    drawHeading('Chapter 6: Machine Learning Analysis & Holdout Validation', 1);
+    drawHeading('Chapter 5: Machine Learning Results & Holdout Validation', 1);
+    if (narratives.mlNarrative) {
+      drawParagraphs(narratives.mlNarrative);
+    }
     if (mlModels.length === 0) {
-      drawParagraphs('No trained ML models are attached to the active dataset.');
+      drawParagraphs('Status: No trained ML models are attached to the active dataset. Run AutoML Studio to populate genuine model benchmarks.');
     } else {
       const mlRows = mlDiagnosticImages.map((m) => {
         const mt = m.metrics || {};
@@ -692,13 +701,40 @@ export async function exportPublicationPdf(payload: PdfExportPayload) {
         ];
       });
       drawTable(
-        `Table 6.1: Machine Learning Holdout Validation Summary (${mlModels.length} Model(s))`,
+        `Table 5.1: Machine Learning Model Benchmark & Holdout Comparison (${mlModels.length} Model(s))`,
         ['Model Name', 'Target', 'Test N', 'Primary', 'Prec', 'Recall', 'F1 / RMSE', 'AUC / MAE'],
         mlRows,
         [maxW * 0.25, maxW * 0.12, maxW * 0.09, maxW * 0.12, maxW * 0.09, maxW * 0.09, maxW * 0.12, maxW * 0.12]
       );
 
       for (const m of mlDiagnosticImages) {
+        const clsRep = m.metrics?.classificationReport;
+        if (clsRep && Array.isArray(clsRep.perClass) && clsRep.perClass.length > 0) {
+          const repRows = [
+            ...clsRep.perClass.map((c: any) => [
+              String(c.label),
+              isNum(c.precision) ? c.precision.toFixed(3) : '—',
+              isNum(c.recall) ? c.recall.toFixed(3) : '—',
+              isNum(c.f1Score) ? c.f1Score.toFixed(3) : '—',
+              String(c.support ?? '—'),
+            ]),
+            ...(clsRep.weightedAvg
+              ? [[
+                  'Weighted Avg',
+                  isNum(clsRep.weightedAvg.precision) ? clsRep.weightedAvg.precision.toFixed(3) : '—',
+                  isNum(clsRep.weightedAvg.recall) ? clsRep.weightedAvg.recall.toFixed(3) : '—',
+                  isNum(clsRep.weightedAvg.f1Score) ? clsRep.weightedAvg.f1Score.toFixed(3) : '—',
+                  String(clsRep.weightedAvg.support ?? '—'),
+                ]]
+              : []),
+          ];
+          drawTable(
+            `Table 5.2: Classification Report - ${m.modelName}`,
+            ['Class', 'Precision', 'Recall', 'F1-Score', 'Support'],
+            repRows,
+            [maxW * 0.32, maxW * 0.17, maxW * 0.17, maxW * 0.17, maxW * 0.17]
+          );
+        }
         if (opts.includeMlPlots && m.metrics?.confusionMatrix?.matrix && Array.isArray(m.metrics.confusionMatrix.labels)) {
           const labels: string[] = m.metrics.confusionMatrix.labels || ['Neg', 'Pos'];
           const mat: number[][] = m.metrics.confusionMatrix.matrix;
@@ -786,9 +822,9 @@ export async function exportPublicationPdf(payload: PdfExportPayload) {
     }
   }
 
-  // ==================== CHAPTER 7: COMPLETE RESULTS & EMBEDDED FIGURES ====================
+  // ==================== 5B: VALIDATED SCIENTIFIC FIGURE GALLERY ====================
   if (show('figures')) {
-    drawHeading('Chapter 7: Complete Results & Scientific Figure Gallery', 1);
+    drawHeading('5.3 Scientific Figure Gallery & Exploratory Visualizations', 2);
     if (figures.length === 0) {
       drawParagraphs('No validated saved Figure Studio figures included in this export.');
     } else {
@@ -844,18 +880,18 @@ export async function exportPublicationPdf(payload: PdfExportPayload) {
     drawParagraphs(cs.content);
   }
 
-  // ==================== CHAPTER 8: DISCUSSION ====================
+  // ==================== CHAPTER 6: DISCUSSION ====================
   if (show('discussion')) {
-    drawHeading('Chapter 8: Discussion & Methodological Limitations', 1);
-    drawHeading('8.1 Synthesis of Findings', 2);
+    drawHeading('Chapter 6: Discussion & Methodological Limitations', 1);
+    drawHeading('6.1 Synthesis of Findings', 2);
     drawParagraphs(narratives.discussion);
-    drawHeading('8.2 Methodological Constraints & Limitations', 2);
+    drawHeading('6.2 Methodological Constraints & Limitations', 2);
     drawParagraphs(narratives.limitations);
   }
 
-  // ==================== CHAPTER 9: CONCLUSION & FUTURE WORK ====================
+  // ==================== CHAPTER 7: CONCLUSION & FUTURE WORK ====================
   if (show('conclusion')) {
-    drawHeading('Chapter 9: Conclusion & Future Directions', 1);
+    drawHeading('Chapter 7: Conclusion & Future Scope', 1);
     drawParagraphs(narratives.conclusion);
   }
 

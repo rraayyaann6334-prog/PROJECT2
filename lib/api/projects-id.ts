@@ -28,6 +28,13 @@ export async function GET(
         mlModels: {
           orderBy: { createdAt: 'desc' },
         },
+        autoMlArtifacts: {
+          orderBy: [{ isRecommended: 'desc' }, { validationScore: 'desc' }],
+        },
+        autoMlJobs: {
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+        },
         reports: {
           orderBy: { createdAt: 'desc' },
         },

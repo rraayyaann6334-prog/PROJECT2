@@ -23,9 +23,13 @@ export default function ProjectDatasetsPage() {
   const [datasets, setDatasets] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [uploadStage, setUploadStage] = useState<string>('');
+  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadLockRef = useRef<boolean>(false);
 
   const fetchDatasets = async () => {
     try {
@@ -45,36 +49,78 @@ export default function ProjectDatasetsPage() {
   }, [projectId]);
 
   const handleFileUpload = async (file: File) => {
-    if (!file) return;
+    if (!file || uploadLockRef.current) return;
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    if (!['csv', 'tsv', 'xlsx', 'xls'].includes(ext)) {
+      setErrorMessage(`Unsupported file format ".${ext || 'unknown'}". Upload a .csv, .tsv, .xlsx, or .xls file.`);
+      return;
+    }
+    if (file.size === 0) {
+      setErrorMessage('Uploaded file is empty (0 bytes).');
+      return;
+    }
+    if (file.size > 150 * 1024 * 1024) {
+      setErrorMessage('Dataset exceeds 150 MB limit.');
+      return;
+    }
+
+    uploadLockRef.current = true;
     setUploading(true);
+    setUploadProgress(5);
+    setUploadStage('Validating & uploading dataset...');
     setErrorMessage(null);
+    setUploadSuccess(null);
+
     const formData = new FormData();
     formData.append('projectId', projectId);
     formData.append('file', file);
     formData.append('name', file.name.replace(/\.[^/.]+$/, ''));
 
     try {
-      const res = await fetch('/api/datasets', {
-        method: 'POST',
-        body: formData,
+      const data = await new Promise<any>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/datasets');
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable) {
+            const pct = Math.min(85, Math.max(8, Math.round((evt.loaded / evt.total) * 85)));
+            setUploadProgress(pct);
+            setUploadStage(pct < 84 ? `Uploading file (${Math.round((evt.loaded / evt.total) * 100)}%)...` : 'Parsing schema & computing quality audit...');
+          }
+        };
+        xhr.onload = () => {
+          setUploadProgress(95);
+          if (xhr.status === 413) {
+            reject(
+              new Error(
+                'Dataset exceeds Vercel’s 4.5 MB upload payload limit. Upload files under 4 MB on Vercel or run locally at localhost:3000 for files up to 150 MB.'
+              )
+            );
+            return;
+          }
+          let parsed: any = {};
+          try {
+            parsed = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+          } catch {
+            reject(new Error(xhr.responseText || `Upload failed with status ${xhr.status}`));
+            return;
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed);
+          } else {
+            reject(new Error(parsed.error || `Upload failed (${xhr.status})`));
+          }
+        };
+        xhr.onerror = () => reject(new Error('Network interruption while uploading dataset.'));
+        xhr.send(formData);
       });
-      if (res.status === 413) {
-        throw new Error(
-          'Dataset exceeds Vercel’s 4.5 MB upload payload limit. Upload files under 4 MB on Vercel or run locally at localhost:3000 for files up to 150 MB.'
-        );
-      }
-      const rawText = await res.text();
-      let data: any = {};
-      try {
-        data = rawText ? JSON.parse(rawText) : {};
-      } catch {
-        throw new Error(rawText || `Upload failed with status ${res.status}`);
-      }
-      if (!res.ok) throw new Error(data.error || 'Upload failed');
+      setUploadProgress(100);
+      setUploadStage('Dataset indexed successfully.');
+      setUploadSuccess(`Uploaded "${data.name || file.name}" (${Number(data.rowCount || 0).toLocaleString()} rows × ${data.columnCount || 0} columns).`);
       await fetchDatasets();
     } catch (err: any) {
       setErrorMessage(err.message || 'File upload error');
     } finally {
+      uploadLockRef.current = false;
       setUploading(false);
     }
   };
@@ -146,6 +192,20 @@ export default function ProjectDatasetsPage() {
         </div>
       </div>
 
+      {/* Upload Success Banner */}
+      {uploadSuccess && (
+        <div className="bg-[#FAFAFA] border border-[#0A0A0A] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs font-mono font-semibold text-[#0A0A0A]">{uploadSuccess}</div>
+          <button
+            type="button"
+            onClick={() => setUploadSuccess(null)}
+            className="text-xs font-mono font-semibold text-[#0A0A0A] px-3 py-1 rounded-full border border-neutral-300 bg-white hover:border-[#0A0A0A]"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Error Alert */}
       {errorMessage && (
         <div className="bg-neutral-100 border border-[#0A0A0A] rounded-2xl p-4 flex flex-wrap items-start justify-between gap-3">
@@ -195,8 +255,19 @@ export default function ProjectDatasetsPage() {
         </div>
 
         <h3 className="text-sm font-bold text-[#0A0A0A] tracking-tight">
-          {uploading ? 'Parsing Dataset Locally...' : 'Drag & Drop CSV or Excel File'}
+          {uploading ? (uploadStage || 'Parsing Dataset Locally...') : 'Drag & Drop CSV or Excel File'}
         </h3>
+        {uploading && (
+          <div className="max-w-md mx-auto mt-3 space-y-1">
+            <div className="w-full h-1.5 bg-neutral-200 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#0A0A0A] transition-all duration-200"
+                style={{ width: `${Math.max(8, uploadProgress)}%` }}
+              />
+            </div>
+            <div className="text-[11px] font-mono text-neutral-600">{uploadProgress}% complete</div>
+          </div>
+        )}
         <p className="text-xs text-neutral-500 mt-1">
           Supports .CSV, .TSV, .XLSX, and .XLS up to 150 MB. Processed locally on your workstation.
         </p>

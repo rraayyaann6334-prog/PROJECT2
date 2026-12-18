@@ -2,6 +2,7 @@ import {
   buildFigureCaptionFromGeometry,
   computeFigureGeometry,
 } from '@/lib/figure-engine';
+import { pickBestTargetColumn } from './target-selector';
 
 export interface ReferenceItem {
   id: string;
@@ -62,16 +63,16 @@ export const REPORT_SECTIONS: ReportSectionConfig[] = [
   { id: 'keywords', num: 3, label: 'Keywords & Descriptors', category: 'frontmatter', defaultEnabled: true },
   { id: 'tableOfContents', num: 4, label: 'Table of Contents, List of Figures & Tables, Abbreviations', category: 'frontmatter', defaultEnabled: true },
   { id: 'introduction', num: 5, label: 'Chapter 1: Introduction, Objectives & Research Questions', category: 'introduction', defaultEnabled: true },
-  { id: 'literatureReview', num: 6, label: 'Chapter 2: Literature Review & Research Gaps', category: 'introduction', defaultEnabled: true },
-  { id: 'materialsMethods', num: 7, label: 'Chapter 3: Materials, Methods & Dataset Governance', category: 'methods', defaultEnabled: true },
-  { id: 'sampleCharacteristics', num: 8, label: 'Chapter 4A: Exploratory Data Analysis & Table 1 Characteristics', category: 'methods', defaultEnabled: true },
-  { id: 'variableDictionary', num: 9, label: 'Chapter 4B: Variable Dictionary (Table 2) & Missingness Audit', category: 'methods', defaultEnabled: true },
-  { id: 'statisticalAnalysis', num: 10, label: 'Chapter 5: Empirical Statistical Analysis & Hypothesis Tests', category: 'results', defaultEnabled: true },
-  { id: 'mlDiagnostics', num: 11, label: 'Chapter 6: Machine Learning Analysis & Diagnostics', category: 'results', defaultEnabled: true },
-  { id: 'figures', num: 12, label: 'Chapter 7: Complete Results & Scientific Figure Gallery', category: 'results', defaultEnabled: true },
-  { id: 'discussion', num: 13, label: 'Chapter 8: Discussion, Strengths & Methodological Limitations', category: 'backmatter', defaultEnabled: true },
-  { id: 'conclusion', num: 14, label: 'Chapter 9: Conclusion & Future Research Directions', category: 'backmatter', defaultEnabled: true },
-  { id: 'references', num: 15, label: 'Back Matter: References & Bibliography', category: 'backmatter', defaultEnabled: true },
+  { id: 'literatureReview', num: 6, label: 'Chapter 2: Literature Review & Verified Sources', category: 'introduction', defaultEnabled: true },
+  { id: 'materialsMethods', num: 7, label: 'Chapter 3: Research Methodology & Dataset Governance', category: 'methods', defaultEnabled: true },
+  { id: 'sampleCharacteristics', num: 8, label: 'Chapter 4A: Exploratory Data Analysis & Table 4.1', category: 'methods', defaultEnabled: true },
+  { id: 'variableDictionary', num: 9, label: 'Chapter 4B: Variable Dictionary & Missingness Audit', category: 'methods', defaultEnabled: true },
+  { id: 'statisticalAnalysis', num: 10, label: 'Chapter 4C: Inferential Statistical Hypothesis Tests', category: 'results', defaultEnabled: true },
+  { id: 'mlDiagnostics', num: 11, label: 'Chapter 5A: Machine Learning Results & Model Benchmark', category: 'results', defaultEnabled: true },
+  { id: 'figures', num: 12, label: 'Chapter 5B: Validated Scientific Figure Gallery', category: 'results', defaultEnabled: true },
+  { id: 'discussion', num: 13, label: 'Chapter 6: Discussion & Methodological Limitations', category: 'backmatter', defaultEnabled: true },
+  { id: 'conclusion', num: 14, label: 'Chapter 7: Conclusion & Future Scope', category: 'backmatter', defaultEnabled: true },
+  { id: 'references', num: 15, label: 'Back Matter: Verified References & Bibliography', category: 'backmatter', defaultEnabled: true },
   { id: 'appendices', num: 16, label: 'Back Matter: Appendices, Reproducibility & Software Specs', category: 'backmatter', defaultEnabled: true },
 ];
 
@@ -309,6 +310,95 @@ export function generateScientificFigureCaption(
 }
 
 /**
+ * Merges workspace MlModel records and AutoMlModelArtifact records for a dataset,
+ * deduplicating by algorithm + targetColumn so reports always see real AutoML results.
+ */
+export function getUnifiedDatasetModels(project: any, datasetId?: string | null): any[] {
+  if (!project) return [];
+  const dsId = datasetId || '';
+  const rawMl = (project.mlModels || []).filter((m: any) => !dsId || m.datasetId === dsId);
+  const rawAuto = (project.autoMlArtifacts || []).filter((a: any) => !dsId || a.datasetId === dsId);
+
+  const out: any[] = [];
+  const seen = new Set<string>();
+
+  for (const m of rawMl) {
+    let parsedM: Record<string, any> = {};
+    try {
+      parsedM = typeof m.metrics === 'string' ? JSON.parse(m.metrics) : m.metrics || {};
+    } catch {}
+    const tgt = String(m.targetColumn || parsedM.targetColumn || '').toLowerCase();
+    const key = `${String(m.algorithm || '').toLowerCase()}::${tgt}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(m);
+    }
+  }
+
+  for (const art of rawAuto) {
+    let metricsObj: Record<string, any> = {};
+    let preObj: Record<string, any> = {};
+    try {
+      metricsObj = typeof art.metricsJson === 'string' ? JSON.parse(art.metricsJson) : art.metricsJson || {};
+      preObj = typeof art.preprocessingJson === 'string' ? JSON.parse(art.preprocessingJson) : art.preprocessingJson || {};
+    } catch {}
+    const tgtCol = String(metricsObj.targetColumn || '').toLowerCase();
+    const key = `${String(art.algorithm || '').toLowerCase()}::${tgtCol}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    out.push({
+      id: art.mlModelId || art.id,
+      projectId: art.projectId,
+      datasetId: art.datasetId,
+      name: art.name,
+      taskType: art.taskType,
+      algorithm: art.algorithm,
+      features: JSON.stringify(preObj.inputColumns || []),
+      targetColumn: metricsObj.targetColumn || null,
+      hyperparameters: art.hyperparametersJson || '{}',
+      metrics: JSON.stringify({
+        ...metricsObj,
+        validationScore: art.validationScore ?? metricsObj.validationScore ?? null,
+        testScore: art.testScore ?? metricsObj.testScore ?? null,
+        cvMean: art.cvMean ?? metricsObj.cvMean ?? null,
+        cvStd: art.cvStd ?? metricsObj.cvStd ?? null,
+        trainingDurationMs: art.trainingDurationMs ?? metricsObj.trainingDurationMs ?? null,
+        isRecommended: Boolean(art.isRecommended),
+        primaryMetric: art.primaryMetric,
+      }),
+      featureImportance: art.featureImportanceJson || '[]',
+      modelArtifact: JSON.stringify({ autoMlArtifactId: art.id }),
+      createdAt: art.createdAt,
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Deduplicates dataset-scoped scientific figures by chartType and column mappings so duplicate
+ * records never inflate report counts or render duplicate plates.
+ */
+export function dedupeDatasetFigures(figures: any[]): any[] {
+  const seen = new Set<string>();
+  const out: any[] = [];
+  for (const fig of figures || []) {
+    let m: Record<string, any> = {};
+    try {
+      m = typeof fig.columnMappings === 'string' ? JSON.parse(fig.columnMappings || '{}') : fig.columnMappings || {};
+    } catch {}
+    const yc = Array.isArray(m.yColumns) ? [...m.yColumns].sort().join(',') : '';
+    const key = `${fig.chartType}::${m.x || ''}::${m.y || ''}::${m.hue || ''}::${yc}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(fig);
+    }
+  }
+  return out;
+}
+
+/**
  * Dataset-scoped single source of truth summary for cohesive manuscript generation.
  * Never pulls ML models or analyses from an unrelated dataset.
  */
@@ -322,7 +412,7 @@ export function getCanonicalProjectSummary(project: any, targetDatasetId?: strin
 
   const dsId = primaryDataset?.id;
   const scopedAnalyses = (project.analyses || []).filter((a: any) => !dsId || a.datasetId === dsId);
-  const scopedModels = (project.mlModels || []).filter((m: any) => !dsId || m.datasetId === dsId);
+  const scopedModels = getUnifiedDatasetModels(project, dsId);
 
   const topAnalysis = scopedAnalyses[0] || null;
   const topModel = scopedModels[0] || null;
@@ -371,7 +461,15 @@ export function getCanonicalProjectSummary(project: any, targetDatasetId?: strin
 
   const numCols = cols.filter((c) => c.type === 'numerical').map((c) => c.name);
   const catCols = cols.filter((c) => c.type === 'categorical' || c.type === 'binary');
-  const targetCol = catCols.find((c) => /(diagnosis|responder|target|outcome|class|label)/i.test(c.name)) || catCols[0];
+  const pickedTarget = pickBestTargetColumn(cols, {
+    preferredTarget: topModel?.targetColumn || null,
+    allowedTypes: ['binary', 'categorical', 'numerical'],
+  });
+  const targetCol =
+    (topModel?.targetColumn ? cols.find((c) => c.name === topModel.targetColumn) : null) ||
+    pickedTarget ||
+    cols.find((c) => c.type === 'categorical' || c.type === 'binary') ||
+    null;
 
   const classDistributionText =
     targetCol?.topCategories?.length > 0
@@ -392,7 +490,7 @@ export function getCanonicalProjectSummary(project: any, targetDatasetId?: strin
     duplicateCount: quality.duplicateRowsCount ?? 0,
     outlierCount: quality.totalOutliersDetected ?? 0,
     qualityScore: quality.qualityScore ?? 'N/A',
-    targetVariableName: targetCol?.name || topModel?.targetColumn || null,
+    targetVariableName: topModel?.targetColumn || targetCol?.name || null,
     classDistributionText,
     topAnalysis: topAnalysis
       ? {
@@ -489,8 +587,7 @@ export function buildDynamicReportNarratives(params: {
     `Specifically, this report focuses on characterising baseline data quality (overall missing observation rate: ${canonical?.missingRate ?? 0}%, duplicate rows: ${canonical?.duplicateCount ?? 0}), testing inter-group differences across "${targetName}"${classDist ? ` [${classDist}]` : ''}, and validating out-of-sample predictive generalization using deterministic machine-learning splits.`;
 
   const literatureReview =
-    `Prior methodological literature highlights two major threats to reproducibility in observational and diagnostic data science: (1) unvalidated parametric testing when heteroscedasticity or skewness violates Student's assumptions (motivating Welch's unequal-variance t-test and non-parametric Mann–Whitney U corroboration), and (2) preprocessing data leakage when standardization or dimensionality scaling is fit across full cohorts before cross-validation or holdout partitioning.\n\n` +
-    `Notice: Literature references compiled in the bibliography reflect standard foundational biostatistics and machine-learning works plus any verified user-supplied citations.`;
+    `Status Notice — Pending AI Literature Retrieval: Click "Generate AI Chapters" (or "Regenerate Chapter 2") to query verified peer-reviewed DOIs (OpenAlex / CrossRef) specific to "${dsName}" (${targetName}) and synthesize empirical literature without fabricating references.`;
 
   const researchGap =
     `Without unified linkage between dataset versioning, statistical hypothesis testing, ML holdout evaluation, and publication figure generation, scientific reports risk cross-dataset mismatch, truncated distributions, or unverified graphical assertions. This report resolves that gap through strict dataset-ID binding across "${dsName}".`;

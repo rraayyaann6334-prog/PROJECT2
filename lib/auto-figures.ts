@@ -33,11 +33,47 @@ function cleanLabel(name: string): string {
   return name.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
 }
 
+const gForLock = globalThis as unknown as {
+  __autoFiguresInFlight?: Map<string, Promise<AutoFigureGenerationSummary>>;
+};
+if (!gForLock.__autoFiguresInFlight) {
+  gForLock.__autoFiguresInFlight = new Map();
+}
+
+function figureDedupeKey(chartType: string, mappingsJsonOrObj: any): string {
+  try {
+    const m = typeof mappingsJsonOrObj === 'string' ? JSON.parse(mappingsJsonOrObj || '{}') : mappingsJsonOrObj || {};
+    const yc = Array.isArray(m.yColumns) ? [...m.yColumns].sort().join(',') : '';
+    return `${chartType}::${m.x || ''}::${m.y || ''}::${m.hue || ''}::${yc}`;
+  } catch {
+    return `${chartType}::`;
+  }
+}
+
 /**
  * Inspects dataset, analyses, and dataset-scoped ML models, determines every scientifically valid
  * figure across the 15-chart catalogue, validates each geometry, and registers them in SQLite.
  */
 export async function generateAllApplicableFigures(params: {
+  projectId: string;
+  datasetId?: string;
+  journalPreset?: string;
+  colorPalette?: string;
+}): Promise<AutoFigureGenerationSummary> {
+  const lockKey = `${params.projectId}:${params.datasetId || 'default'}`;
+  const activePromise = gForLock.__autoFiguresInFlight!.get(lockKey);
+  if (activePromise) {
+    return activePromise;
+  }
+
+  const execPromise = generateAllApplicableFiguresImpl(params).finally(() => {
+    gForLock.__autoFiguresInFlight!.delete(lockKey);
+  });
+  gForLock.__autoFiguresInFlight!.set(lockKey, execPromise);
+  return execPromise;
+}
+
+async function generateAllApplicableFiguresImpl(params: {
   projectId: string;
   datasetId?: string;
   journalPreset?: string;
@@ -115,6 +151,39 @@ export async function generateAllApplicableFigures(params: {
   );
   let autoTrainedMl = false;
 
+  // Check if AutoML Studio already trained a classification artifact on this dataset before auto-training
+  if (!datasetMlModel) {
+    const existingAutoArt = await prisma.autoMlModelArtifact.findFirst({
+      where: { projectId, datasetId: activeDs.id, taskType: 'classification' },
+      orderBy: [{ isRecommended: 'desc' }, { validationScore: 'desc' }],
+    });
+    if (existingAutoArt) {
+      let artMetrics: Record<string, any> = {};
+      let artPre: Record<string, any> = {};
+      let artFi: any[] = [];
+      let artHp: Record<string, any> = {};
+      try { artMetrics = JSON.parse(existingAutoArt.metricsJson || '{}'); } catch {}
+      try { artPre = JSON.parse(existingAutoArt.preprocessingJson || '{}'); } catch {}
+      try { artFi = JSON.parse(existingAutoArt.featureImportanceJson || '[]'); } catch {}
+      try { artHp = JSON.parse(existingAutoArt.hyperparametersJson || '{}'); } catch {}
+      datasetMlModel = await prisma.mlModel.create({
+        data: {
+          projectId,
+          datasetId: activeDs.id,
+          name: existingAutoArt.name,
+          taskType: existingAutoArt.taskType,
+          algorithm: existingAutoArt.algorithm,
+          features: JSON.stringify(artPre.inputColumns || []),
+          targetColumn: artMetrics.targetColumn || primaryGroup || null,
+          hyperparameters: JSON.stringify(artHp),
+          metrics: JSON.stringify(artMetrics),
+          featureImportance: JSON.stringify(artFi),
+          modelArtifact: JSON.stringify(artPre.serializedArtifact || { autoMlArtifactId: existingAutoArt.id }),
+        },
+      });
+    }
+  }
+
   // Automatically train a leakage-free classification model on THIS dataset if none saved yet
   if (!datasetMlModel && primaryGroup && numericCols.length >= 2 && rows.length >= 12) {
     const grpVals = new Set(rows.map((r) => String(r[primaryGroup] ?? '')).filter(Boolean));
@@ -124,6 +193,12 @@ export async function generateAllApplicableFigures(params: {
         seed: 42,
         testRatio: 0.25,
       });
+      const compactMetrics = {
+        ...trained.metrics,
+        testPredictions: Array.isArray(trained.metrics?.testPredictions)
+          ? trained.metrics.testPredictions.slice(0, 60)
+          : undefined,
+      };
 
       datasetMlModel = await prisma.mlModel.create({
         data: {
@@ -135,7 +210,7 @@ export async function generateAllApplicableFigures(params: {
           features: JSON.stringify(featureList),
           targetColumn: primaryGroup,
           hyperparameters: JSON.stringify({ seed: 42, testRatio: 0.25 }),
-          metrics: JSON.stringify(trained.metrics),
+          metrics: JSON.stringify(compactMetrics),
           featureImportance: JSON.stringify(trained.featureImportance),
           modelArtifact: JSON.stringify(trained.artifact),
         },
@@ -510,8 +585,27 @@ export async function generateAllApplicableFigures(params: {
     });
   }
 
-  // Evaluate candidates, deduplicate against already saved figures on THIS dataset, persist valid new ones
-  const existingForDs = project.figures.filter((f) => f.datasetId === activeDs.id);
+  // Evaluate candidates, deduplicate existing & candidate figures on THIS dataset, persist valid new ones
+  const rawExistingForDs = project.figures.filter((f) => f.datasetId === activeDs.id);
+  const seenExistingKeys = new Set<string>();
+  const existingForDs: any[] = [];
+  const dupFigureIdsToPrune: string[] = [];
+
+  for (const ef of rawExistingForDs) {
+    const sig = figureDedupeKey(ef.chartType, ef.columnMappings);
+    if (seenExistingKeys.has(sig)) {
+      dupFigureIdsToPrune.push(ef.id);
+    } else {
+      seenExistingKeys.add(sig);
+      existingForDs.push(ef);
+    }
+  }
+
+  if (dupFigureIdsToPrune.length > 0) {
+    await prisma.scientificFigure.deleteMany({
+      where: { id: { in: dupFigureIdsToPrune } },
+    });
+  }
 
   let generatedCount = 0;
   let alreadySavedCount = 0;
@@ -528,19 +622,10 @@ export async function generateAllApplicableFigures(params: {
       continue;
     }
 
+    const candSig = figureDedupeKey(cand.chartType, cand.mappings);
     const existingMatchIdx = resultFigures.findIndex((ef) => {
       if (ef.chartType !== cand.chartType) return false;
-      try {
-        const em = JSON.parse(ef.columnMappings || '{}');
-        return (
-          (em.x || '') === (cand.mappings.x || '') &&
-          (em.y || '') === (cand.mappings.y || '') &&
-          (em.hue || '') === (cand.mappings.hue || '') &&
-          (ef.mlModelId || '') === (cand.mlModelId || '')
-        );
-      } catch {
-        return false;
-      }
+      return figureDedupeKey(ef.chartType, ef.columnMappings) === candSig;
     });
 
     if (existingMatchIdx !== -1) {

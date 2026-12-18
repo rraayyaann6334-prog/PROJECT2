@@ -267,6 +267,25 @@ const SCHEMA_DDL_STATEMENTS: string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS "AutoMlModelArtifact_projectId_idx" ON "AutoMlModelArtifact"("projectId")`,
   `CREATE INDEX IF NOT EXISTS "AutoMlModelArtifact_jobId_idx" ON "AutoMlModelArtifact"("jobId")`,
+  `CREATE TABLE IF NOT EXISTS "ReportGenerationJob" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "projectId" TEXT NOT NULL,
+    "datasetId" TEXT,
+    "status" TEXT NOT NULL DEFAULT 'QUEUED',
+    "progressPct" INTEGER NOT NULL DEFAULT 0,
+    "currentStage" TEXT NOT NULL DEFAULT 'Queued',
+    "targetChapter" TEXT NOT NULL DEFAULT 'all',
+    "writingMode" TEXT NOT NULL DEFAULT 'detailed_research',
+    "chaptersJson" TEXT NOT NULL DEFAULT '{}',
+    "evidenceJson" TEXT NOT NULL DEFAULT '{}',
+    "errorMessage" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "completedAt" DATETIME,
+    CONSTRAINT "ReportGenerationJob_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "Project" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS "ReportGenerationJob_projectId_datasetId_idx" ON "ReportGenerationJob"("projectId", "datasetId")`,
+  `CREATE INDEX IF NOT EXISTS "ReportGenerationJob_status_idx" ON "ReportGenerationJob"("status")`,
 ];
 
 /**
@@ -337,11 +356,16 @@ export async function ensureDatabaseSchemaReady(): Promise<void> {
     schemaReadyPromise = (async () => {
       try {
         const rows = (await prisma.$queryRawUnsafe(
-          `SELECT name FROM sqlite_master WHERE type='table' AND name IN ('Project','ProjectAuthor','AiConversation','AiMessage','Document','DocumentChunk','ScientificFigure','AutoMlJob','AutoMlModelArtifact')`
+          `SELECT name FROM sqlite_master WHERE type='table' AND name IN ('Project','ProjectAuthor','AiConversation','AiMessage','Document','DocumentChunk','ScientificFigure','AutoMlJob','AutoMlModelArtifact','ReportGenerationJob')`
         )) as { name: string }[];
 
-        if (Array.isArray(rows) && rows.length >= 9) {
-          return;
+        if (Array.isArray(rows) && rows.length >= 10) {
+          const reportJobCols = (await prisma.$queryRawUnsafe(
+            `PRAGMA table_info("ReportGenerationJob")`
+          )) as { name: string }[];
+          if (Array.isArray(reportJobCols) && reportJobCols.some((c) => c.name === 'writingMode')) {
+            return;
+          }
         }
       } catch {
         // Proceed to run DDL initialization
@@ -371,6 +395,14 @@ export async function ensureDatabaseSchemaReady(): Promise<void> {
         if (Array.isArray(projectCols) && !projectCols.some((c) => c.name === 'showAuthorEmail')) {
           await prisma.$executeRawUnsafe(
             `ALTER TABLE "Project" ADD COLUMN "showAuthorEmail" BOOLEAN NOT NULL DEFAULT true`
+          );
+        }
+        const reportJobCols = (await prisma.$queryRawUnsafe(
+          `PRAGMA table_info("ReportGenerationJob")`
+        )) as { name: string }[];
+        if (Array.isArray(reportJobCols) && !reportJobCols.some((c) => c.name === 'writingMode')) {
+          await prisma.$executeRawUnsafe(
+            `ALTER TABLE "ReportGenerationJob" ADD COLUMN "writingMode" TEXT NOT NULL DEFAULT 'detailed_research'`
           );
         }
       } catch {

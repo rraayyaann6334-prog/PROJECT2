@@ -1,5 +1,6 @@
 import { ColumnMetadata } from './data-processor';
 import { FigureConfig } from '@/components/figures/FigureRenderer';
+import { pickBestTargetColumn } from './target-selector';
 
 export type ResearchDomain =
   | 'Biomedical & Pharmacology'
@@ -74,16 +75,11 @@ export function profileDataset(
     )
     .map((c) => c.name);
 
-  // Inferred Target / Classification column
-  let targetCol: string | null = null;
-  const targetCandidates = ['diagnosis', 'target', 'label', 'class', 'responder', 'outcome', 'status', 'disease'];
-  for (const tc of targetCandidates) {
-    const found = columns.find((c) => c.name.toLowerCase() === tc || c.name.toLowerCase().includes(tc));
-    if (found) {
-      targetCol = found.name;
-      break;
-    }
-  }
+  // Inferred Target / Classification column (canonical exact-word scoring beats accidental substring matches like 'outcome' inside 'poutcome')
+  const pickedTarget = pickBestTargetColumn(columns, {
+    allowedTypes: ['binary', 'categorical', 'numerical'],
+  });
+  const targetCol: string | null = pickedTarget ? pickedTarget.name : null;
 
   // Dose column
   let doseCol: string | null = null;
@@ -166,9 +162,34 @@ export function profileDataset(
     ['composition', 'annealing', 'bandgap', 'efficiency', 'voc', 'jsc', 'fill_factor', 'stability', 'stress', 'strain', 'hardness', 'tensile'].some((k) => c.includes(k))
   ).length;
 
-  // 6. Finance & Economics
+  // 6. Finance, Banking & Economics
   const financeScore = colNames.filter((c) =>
-    ['price', 'revenue', 'return', 'stock', 'gdp', 'inflation', 'cost', 'profit', 'dividend'].some((k) => c.includes(k))
+    [
+      'price',
+      'revenue',
+      'return',
+      'stock',
+      'gdp',
+      'inflation',
+      'cost',
+      'profit',
+      'dividend',
+      'loan',
+      'housing',
+      'credit',
+      'euribor',
+      'balance',
+      'deposit',
+      'campaign',
+      'default',
+      'interest',
+      'mortgage',
+      'income',
+      'salary',
+      'bank',
+      'subscription',
+      'emp.var',
+    ].some((k) => c.includes(k))
   ).length;
 
   if (mlScore >= 3 || (colNames.includes('diagnosis') && numericalCols.length >= 4)) {

@@ -198,6 +198,8 @@ def train_classification_suite(
     train_counts = np.bincount(y_train, minlength=n_classes)
     min_tr = int(np.min(train_counts))
     k_folds = int(cfg.get("kFolds", 5))
+    if len(X_train) >= 6000 and val_strategy == "auto":
+        k_folds = min(k_folds, 3)
     n_splits = max(2, min(k_folds, min_tr)) if min_tr >= 2 else 2
 
     if val_strategy == "time_series":
@@ -222,7 +224,8 @@ def train_classification_suite(
     use_robust = cfg.get("scalerStrategy") == "robust"
     clip_outliers = bool(cfg.get("outlierClipping", False))
     min_fold_minority = min_tr // max(2, n_splits)
-    use_smote = bool(cfg.get("enableSmote", is_imbalanced)) and (min_fold_minority >= 3) and (n_classes == 2)
+    # On large imbalanced datasets (>= 6k train rows), native balanced class weighting outperforms slow kNN-SMOTE
+    use_smote = bool(cfg.get("enableSmote", is_imbalanced and len(X_train) < 6000)) and (min_fold_minority >= 3) and (n_classes == 2)
     smote_k = max(1, min(3, min_fold_minority - 1))
     enable_fs = bool(cfg.get("featureSelection", False))
     n_trials = int(cfg.get("optunaTrials", 6))
@@ -307,7 +310,14 @@ def train_classification_suite(
                 "foldScores": [round(float(s), 4) for s in valid_cv],
             }
 
-            lc_pts = compute_learning_curve_points(pipe, X_train, y_train, cv, scoring) if (idx < 3 and not use_smote and val_strategy != "time_series") else []
+            if idx < 2 and not use_smote and val_strategy != "time_series":
+                if len(X_train) > 3500:
+                    step_lc = max(1, len(X_train) // 3000)
+                    lc_pts = compute_learning_curve_points(pipe, X_train.iloc[::step_lc], y_train[::step_lc], StratifiedKFold(n_splits=3, shuffle=True, random_state=42), scoring)
+                else:
+                    lc_pts = compute_learning_curve_points(pipe, X_train, y_train, cv, scoring)
+            else:
+                lc_pts = []
             charts["learningCurve"] = lc_pts
 
             feat_imp, explain = compute_supervised_explanations(

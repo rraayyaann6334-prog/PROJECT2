@@ -113,6 +113,33 @@ def evaluate_classification(
             }
         )
 
+    per_class_report: list[dict[str, Any]] = []
+    total_support = int(cm.sum()) or 1
+    for idx_c, lbl in enumerate(class_labels):
+        row_sum = int(cm[idx_c, :].sum())
+        col_sum = int(cm[:, idx_c].sum())
+        tp_c = int(cm[idx_c, idx_c])
+        p_c = float(tp_c / col_sum) if col_sum > 0 else 0.0
+        r_c = float(tp_c / row_sum) if row_sum > 0 else 0.0
+        f_c = float((2 * p_c * r_c) / (p_c + r_c)) if (p_c + r_c) > 0 else 0.0
+        per_class_report.append(
+            {
+                "label": str(lbl),
+                "precision": round(p_c, 4),
+                "recall": round(r_c, 4),
+                "f1Score": round(f_c, 4),
+                "support": row_sum,
+            }
+        )
+    macro_prec = float(np.mean([r["precision"] for r in per_class_report])) if per_class_report else 0.0
+    macro_rec = float(np.mean([r["recall"] for r in per_class_report])) if per_class_report else 0.0
+    macro_f1 = float(np.mean([r["f1Score"] for r in per_class_report])) if per_class_report else 0.0
+    classification_report_payload = {
+        "perClass": per_class_report,
+        "macroAvg": {"precision": round(macro_prec, 4), "recall": round(macro_rec, 4), "f1Score": round(macro_f1, 4), "support": total_support},
+        "weightedAvg": {"precision": round(prec, 4), "recall": round(rec, 4), "f1Score": round(f1_w, 4), "support": total_support},
+    }
+
     roc_auc_val: float | None = None
     pr_auc_val: float | None = None
     logloss_val: float | None = None
@@ -180,6 +207,7 @@ def evaluate_classification(
             "prAuc": pr_auc_val,
             "logLoss": logloss_val,
             "confusionMatrix": cm_payload,
+            "classificationReport": classification_report_payload,
         }
     )
     charts = sanitize_for_json(

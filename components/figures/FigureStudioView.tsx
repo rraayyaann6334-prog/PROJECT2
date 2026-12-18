@@ -23,6 +23,7 @@ import FigureRenderer, { FigureConfig } from '@/components/figures/FigureRendere
 import FigureExporter from '@/components/figures/FigureExporter';
 import { JOURNAL_PRESETS, COLOR_PALETTES } from '@/lib/journal-presets';
 import { ColumnMetadata } from '@/lib/data-processor';
+import { pickBestTargetColumn } from '@/lib/target-selector';
 import {
   profileDataset,
   recommendFigures,
@@ -378,7 +379,10 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
     } else if (newType === 'roc_curve' || newType === 'confusion_matrix') {
       const clsModel = projectMlModels.find((m) => m.datasetId === selectedDatasetId && m.taskType === 'classification');
       if (clsModel) setSelectedMlModelId(clsModel.id);
-      const dsTarget = clsModel?.targetColumn || catCols[0]?.name || '';
+      const preferredTarget = pickBestTargetColumn(catCols, {
+        preferredTarget: clsModel?.targetColumn || null,
+      })?.name;
+      const dsTarget = clsModel?.targetColumn || preferredTarget || catCols[0]?.name || '';
       setXCol(dsTarget);
       setYCol(dsTarget);
       setXLabel(newType === 'roc_curve' ? 'False Positive Rate (1 - Specificity)' : `Predicted Class (${dsTarget})`);
@@ -398,7 +402,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
       setYLabel(`Predicted ${regTarget.replace(/_/g, ' ')}`);
       setFigTitle(regModel ? `Actual vs Predicted: ${regModel.name}` : `Actual vs Predicted (${regTarget})`);
     } else if (newType === 'pie_chart') {
-      const catTarget = catCols[0]?.name || '';
+      const catTarget = pickBestTargetColumn(catCols)?.name || catCols[0]?.name || '';
       setXCol(catTarget);
       setYCol('');
       setXLabel(catTarget.replace(/_/g, ' '));
@@ -424,7 +428,7 @@ export default function FigureStudioView({ initialProjectId }: FigureStudioViewP
   function targetColCandidate(catCols: ColumnMetadata[], x: string, y: string) {
     if (catCols.some((c) => c.name === y)) return y;
     if (catCols.some((c) => c.name === x)) return x;
-    return catCols.find((c) => /diagnosis|target|class|label|status|outcome|species/i.test(c.name))?.name;
+    return pickBestTargetColumn(catCols)?.name || catCols[0]?.name;
   }
 
   const liveFallbackMl = useMemo(() => {

@@ -3,6 +3,7 @@ import {
   getCatalogAlgorithmById,
   getCatalogAlgorithmsForTask,
 } from '@/lib/automl-catalog';
+import { scoreTargetColumnCandidate } from '@/lib/target-selector';
 import {
   trainModel,
   crossValidateModel,
@@ -298,35 +299,49 @@ export function profileDatasetServerless(rows: Record<string, any>[], targetColu
 
   // Potential targets
   const potentialTargets: any[] = [];
-  for (const colMeta of columns) {
+  for (let colIdx = 0; colIdx < columns.length; colIdx++) {
+    const colMeta = columns[colIdx];
     if (colMeta.inferredType === 'identifier' || colMeta.inferredType === 'datetime') continue;
     if (colMeta.uniqueCount < 2) continue;
 
-    const nameBoost = /(target|label|class|diagnosis|outcome|status|medv|price|score|species|chas|y$)/i.test(colMeta.name) ? 28 : 0;
+    const { score: candScore, reasons: candReasons } = scoreTargetColumnCandidate(
+      {
+        name: colMeta.name,
+        inferredType: colMeta.inferredType,
+        uniqueCount: colMeta.uniqueCount,
+        missingPct: colMeta.missingPct,
+        isConstant: colMeta.isConstant,
+      },
+      colIdx,
+      columns.length
+    );
+
     if (colMeta.inferredType === 'binary' || (colMeta.inferredType === 'categorical' && colMeta.uniqueCount <= 12)) {
       potentialTargets.push({
         column: colMeta.name,
         suggestedTask: 'classification',
-        score: Math.min(95, 55 + nameBoost + (colMeta.uniqueCount <= 4 ? 10 : 0)),
+        score: Math.min(99, Math.max(40, Math.round(candScore * 0.72))),
         uniqueCount: colMeta.uniqueCount,
-        reasons: [`Discrete classes (${colMeta.uniqueCount})`],
+        reasons: [...candReasons, `Discrete classes (${colMeta.uniqueCount})`],
       });
     } else if (colMeta.inferredType === 'numerical') {
       const isLastCol = colMeta.name === colNames[colNames.length - 1] ? 10 : 0;
       potentialTargets.push({
         column: colMeta.name,
         suggestedTask: 'regression',
-        score: Math.min(94, 52 + nameBoost + isLastCol),
+        score: Math.min(95, Math.max(35, Math.round(candScore * 0.65) + isLastCol)),
         uniqueCount: colMeta.uniqueCount,
-        reasons: [`Continuous numerical target (${colMeta.uniqueCount} unique values)`],
+        reasons: [...candReasons, `Continuous numerical target (${colMeta.uniqueCount} unique values)`],
       });
     }
   }
   potentialTargets.sort((a, b) => b.score - a.score);
 
-  // Class imbalance audit for primary target or best classification column
+  // Class imbalance audit for confirmed target or highest-ranked classification target
+  const topClassificationCol = potentialTargets.find((t) => t.suggestedTask === 'classification')?.column;
   const evalClsCol =
     (targetColumn && columns.find((c) => c.name === targetColumn && (c.inferredType === 'binary' || c.inferredType === 'categorical'))) ||
+    (topClassificationCol && columns.find((c) => c.name === topClassificationCol)) ||
     columns.find((c) => (c.inferredType === 'binary' || c.inferredType === 'categorical') && c.uniqueCount >= 2);
   let imbalance: any = { evaluatedColumn: null, isImbalanced: false, isSeverelyImbalanced: false };
   if (evalClsCol && evalClsCol.topCategories?.length >= 2) {
@@ -1327,62 +1342,144 @@ export function runServerlessAutoMlTraining(params: {
     scaling: 'Z-Score StandardScaler (training-fold only)',
   };
 
+  const effectiveKFolds = cleanRows.length > 2000 ? Math.min(3, kFolds) : kFolds;
+
   let splitMeta: Record<string, any> = {
     splitStrategy: '75/25 Stratified Holdout (Seed=42)',
-    cvStrategy: `${kFolds}-Fold Cross-Validation`,
+    cvStrategy: `${effectiveKFolds}-Fold Cross-Validation`,
   };
   const leaderboard: any[] = [];
   const artifactsMap: Record<string, any> = {};
 
-  const effectiveKFolds = cleanRows.length > 2000 ? Math.min(3, kFolds) : kFolds;
+  const stratifiedCapRows = (source: Record<string, any>[], targetKey: string | null, cap: number) => {
+    if (source.length <= cap) return source;
+    if (!targetKey) {
+      const step = source.length / cap;
+      const out: Record<string, any>[] = [];
+      for (let i = 0; i < cap; i++) out.push(source[Math.floor(i * step)]);
+      return out;
+    }
+    const groups = new Map<string, Record<string, any>[]>();
+    for (const r of source) {
+      const k = String(r[targetKey] ?? '');
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k)!.push(r);
+    }
+    const out: Record<string, any>[] = [];
+    for (const bucket of groups.values()) {
+      const quota = Math.max(2, Math.round((bucket.length / source.length) * cap));
+      if (bucket.length <= quota) {
+        out.push(...bucket);
+      } else {
+        const step = bucket.length / quota;
+        for (let i = 0; i < quota; i++) out.push(bucket[Math.floor(i * step)]);
+      }
+    }
+    return out;
+  };
+
+  const buildClassificationReportFromCm = (cmPayload: any) => {
+    if (!cmPayload || !Array.isArray(cmPayload.labels) || !Array.isArray(cmPayload.matrix)) return null;
+    const lbls: string[] = cmPayload.labels.map(String);
+    const mat: number[][] = cmPayload.matrix;
+    const perClass: any[] = [];
+    let totalSupport = 0;
+    for (let i = 0; i < lbls.length; i++) {
+      const rowSum = (mat[i] || []).reduce((a, b) => a + (Number(b) || 0), 0);
+      totalSupport += rowSum;
+    }
+    const safeTotal = totalSupport || 1;
+    let wPrec = 0;
+    let wRec = 0;
+    let wF1 = 0;
+    for (let i = 0; i < lbls.length; i++) {
+      const rowSum = (mat[i] || []).reduce((a, b) => a + (Number(b) || 0), 0);
+      let colSum = 0;
+      for (let r = 0; r < lbls.length; r++) colSum += Number(mat[r]?.[i] || 0);
+      const tp = Number(mat[i]?.[i] || 0);
+      const precision = colSum > 0 ? tp / colSum : 0;
+      const recall = rowSum > 0 ? tp / rowSum : 0;
+      const f1Score = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+      perClass.push({
+        label: lbls[i],
+        precision: roundTo(precision, 4),
+        recall: roundTo(recall, 4),
+        f1Score: roundTo(f1Score, 4),
+        support: rowSum,
+      });
+      wPrec += precision * rowSum;
+      wRec += recall * rowSum;
+      wF1 += f1Score * rowSum;
+    }
+    const nCls = Math.max(1, perClass.length);
+    return {
+      perClass,
+      macroAvg: {
+        precision: roundTo(perClass.reduce((s, r) => s + r.precision, 0) / nCls, 4),
+        recall: roundTo(perClass.reduce((s, r) => s + r.recall, 0) / nCls, 4),
+        f1Score: roundTo(perClass.reduce((s, r) => s + r.f1Score, 0) / nCls, 4),
+        support: totalSupport,
+      },
+      weightedAvg: {
+        precision: roundTo(wPrec / safeTotal, 4),
+        recall: roundTo(wRec / safeTotal, 4),
+        f1Score: roundTo(wF1 / safeTotal, 4),
+        support: totalSupport,
+      },
+    };
+  };
 
   if (taskType === 'classification' || taskType === 'regression') {
     if (!targetCol) throw new Error(`A valid target column is required for ${taskType}.`);
     if (features.length === 0) throw new Error('No numeric/categorical predictor columns remain after excluding target and IDs.');
 
     const holdoutRows = preHoldoutRows.length >= 6 ? encodeRows(preHoldoutRows) : cleanRows.slice(-Math.max(6, Math.floor(cleanRows.length * 0.25)));
+    const permHoldoutSample = stratifiedCapRows(holdoutRows.length >= 6 ? holdoutRows : cleanRows, targetCol, 450);
+    const cvSampleRows = cleanRows.length > 6000 ? stratifiedCapRows(cleanRows, targetCol, 4500) : cleanRows;
+    const trainEvalRows = cleanRows.length > 10000 ? stratifiedCapRows(cleanRows, targetCol, 9000) : cleanRows;
 
     for (const algoMeta of chosenAlgos) {
       const t0 = Date.now();
       const mlAlgo = mapCatalogIdToMlEngine(algoMeta.id, taskType);
       const hp = { ...(manualMap[algoMeta.id] || {}), seed: 42, testRatio: 0.25 };
-      const trained = trainModel(cleanRows, taskType, mlAlgo, features, targetCol, hp);
+      const trained = trainModel(trainEvalRows, taskType, mlAlgo, features, targetCol, hp);
       const cv = crossValidateModel(
-        cleanRows,
+        cvSampleRows,
         taskType,
         mlAlgo,
         features,
         targetCol,
-        Math.min(effectiveKFolds, Math.max(2, Math.floor(cleanRows.length / 8))),
+        Math.min(effectiveKFolds, Math.max(2, Math.floor(cvSampleRows.length / 8))),
         42,
         primaryMetric
       );
 
       const featImp = computeHoldoutPermutationImportance(
         trained.artifact,
-        holdoutRows.length >= 6 ? holdoutRows : cleanRows.slice(0, Math.min(60, cleanRows.length)),
+        permHoldoutSample,
         features,
         targetCol,
         taskType
       );
       const localExplain = buildServerlessLocalExplanations(
         trained.artifact,
-        holdoutRows,
+        permHoldoutSample,
         medians,
         featImp,
         targetCol,
         taskType
       );
 
-      const m: Record<string, any> = { ...trained.metrics };
+      const m: Record<string, any> = { ...trained.metrics, targetColumn: targetCol };
       const charts: Record<string, any> = {};
 
       if (taskType === 'classification') {
         splitMeta.classLabels = trained.artifact.classes?.map(String) || [];
         charts.confusionMatrix = m.confusionMatrix;
         charts.rocCurve = m.rocCurve;
+        m.classificationReport = buildClassificationReportFromCm(m.confusionMatrix);
 
-        // Compute real PR points if binary probabilities exist
+        // Compute real PR points if binary probabilities exist, sampled cleanly to <= 45 points
         if (Array.isArray(m.testPredictions) && m.confusionMatrix?.labels?.length === 2) {
           const posLbl = String(m.confusionMatrix.labels[1]);
           const preds = m.testPredictions.filter((p: any) => typeof p.probability === 'number');
@@ -1392,7 +1489,7 @@ export function runServerlessAutoMlTraining(params: {
           let fp = 0;
           let prAucSum = 0;
           let prevRecall = 0;
-          const prCurve: { recall: number; precision: number; threshold: number }[] = [];
+          const rawPrCurve: { recall: number; precision: number; threshold: number }[] = [];
           for (const item of sorted) {
             if (item.actual === posLbl) tp++;
             else fp++;
@@ -1400,10 +1497,15 @@ export function runServerlessAutoMlTraining(params: {
             const prec = tp / (tp + fp);
             prAucSum += (rec - prevRecall) * prec;
             prevRecall = rec;
-            prCurve.push({ recall: roundTo(rec, 4), precision: roundTo(prec, 4), threshold: item.probability });
+            rawPrCurve.push({ recall: roundTo(rec, 4), precision: roundTo(prec, 4), threshold: item.probability });
           }
+          const prStep = Math.max(1, Math.floor(rawPrCurve.length / 40));
+          const prCurve = rawPrCurve.filter((_, idx) => idx % prStep === 0 || idx === rawPrCurve.length - 1);
           m.prAuc = roundTo(prAucSum, 4);
           charts.prCurve = prCurve;
+        }
+        if (Array.isArray(m.testPredictions) && m.testPredictions.length > 60) {
+          m.testPredictions = m.testPredictions.slice(0, 60);
         }
       } else {
         // Compute genuine regression holdout scatter & residuals directly from serialized model artifact

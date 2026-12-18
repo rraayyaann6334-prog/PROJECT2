@@ -1,6 +1,7 @@
 import prisma from '@/lib/db';
 import { readDatasetFile } from '@/lib/local-storage';
 import { inspectDataset } from '@/lib/data-processor';
+import { pickBestTargetColumn } from '@/lib/target-selector';
 import {
   calculateDescriptive,
   runIndependentTTest,
@@ -366,10 +367,10 @@ export async function evaluateOrTrainMlTool(params: {
     cols = inspectDataset(rows).columns;
   }
 
-  const target =
-    targetColumn ||
-    cols.find((c) => ['diagnosis', 'target', 'class', 'responder', 'outcome', 'label'].includes(c.name.toLowerCase()))?.name ||
-    cols.find((c) => c.type === 'binary' || c.type === 'categorical')?.name;
+  const pickedTarget = pickBestTargetColumn(cols, {
+    allowedTypes: ['binary', 'categorical'],
+  });
+  const target = targetColumn || pickedTarget?.name;
 
   const featureList =
     features && features.length > 0

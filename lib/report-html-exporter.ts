@@ -36,6 +36,8 @@ export interface HtmlExportPayload {
     objectivesText: string;
     hypothesesText: string;
     materialsMethodsText: string;
+    edaNarrativeText?: string;
+    mlNarrativeText?: string;
     discussionText: string;
     limitationsText: string;
     conclusionText: string;
@@ -178,51 +180,52 @@ export function buildArchivalReportHtml(payload: HtmlExportPayload): string {
     parts.push(`<h2>Chapter 3: Materials &amp; Methods</h2><p>${nl2br(narratives.materialsMethodsText)}</p>${dsTableHtml}`);
   }
 
-  if (show('sampleCharacteristics') && baselineRows.length > 0) {
-    const rowsHtml = baselineRows
-      .map(
-        (r) =>
-          `<tr><td>${escapeHtml(r.variable)}</td><td>${escapeHtml(r.type)}</td><td>${escapeHtml(r.summary)}</td><td>${escapeHtml(
-            r.dispersion
-          )}</td><td>${escapeHtml(r.rangeOrCategories)}</td><td>${escapeHtml(r.missing)}</td></tr>`
-      )
-      .join('');
-    parts.push(
-      `<h2>Chapter 4A: Descriptive Characteristics (Table 4.1)</h2><table><thead><tr><th>Variable</th><th>Type</th><th>Summary</th><th>Dispersion</th><th>Range / Classes</th><th>Missing</th></tr></thead><tbody>${rowsHtml}</tbody></table>`
-    );
-  }
-
-  if (show('variableDictionary') && dictionaryRows.length > 0) {
-    const dictHtml = dictionaryRows
-      .map(
-        (r) =>
-          `<tr><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.role)}</td><td>${escapeHtml(r.domainOrRange)}</td><td>${escapeHtml(
-            r.description
-          )}</td></tr>`
-      )
-      .join('');
-    parts.push(
-      `<h2>Chapter 4B: Variable Dictionary (Table 4.2)</h2><table><thead><tr><th>Variable</th><th>Role</th><th>Domain / Range</th><th>Operational Description</th></tr></thead><tbody>${dictHtml}</tbody></table>`
-    );
-  }
-
-  if (show('statisticalAnalysis')) {
-    const statItems = analyses
-      .map((a, idx) => {
-        let r: any = {};
-        try {
-          r = JSON.parse(a.results || '{}');
-        } catch {}
-        return (
-          `<div style="margin:10px 0;padding:10px;border:1px solid #e5e5e5;background:#fafafa;">` +
-          `<strong>Analysis 5.${idx + 1}: ${escapeHtml(a.title)} (${escapeHtml(a.analysisType)})</strong>` +
-          (r.apaString ? `<div style="margin-top:6px;font-style:italic;background:#fff;padding:8px;border-left:2px solid #0a0a0a;">${escapeHtml(r.apaString)}</div>` : '') +
-          (opts.includeStatInterpretations && a.interpretation ? `<p style="margin:6px 0 0;">${escapeHtml(a.interpretation)}</p>` : '') +
-          `</div>`
-        );
-      })
-      .join('');
-    parts.push(`<h2>Chapter 5: Empirical Statistical Analysis (${analyses.length})</h2>${statItems || '<p>No saved statistical analyses selected.</p>'}`);
+  if (show('sampleCharacteristics') || show('variableDictionary') || show('statisticalAnalysis')) {
+    let ch4Parts = '';
+    if (narratives.edaNarrativeText) {
+      ch4Parts += `<p>${nl2br(narratives.edaNarrativeText)}</p>`;
+    }
+    if (show('sampleCharacteristics') && baselineRows.length > 0) {
+      const rowsHtml = baselineRows
+        .map(
+          (r) =>
+            `<tr><td>${escapeHtml(r.variable)}</td><td>${escapeHtml(r.type)}</td><td>${escapeHtml(r.summary)}</td><td>${escapeHtml(
+              r.dispersion
+            )}</td><td>${escapeHtml(r.rangeOrCategories)}</td><td>${escapeHtml(r.missing)}</td></tr>`
+        )
+        .join('');
+      ch4Parts += `<h3>Table 4.1: Descriptive Characteristics</h3><table><thead><tr><th>Variable</th><th>Type</th><th>Summary</th><th>Dispersion</th><th>Range / Classes</th><th>Missing</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+    }
+    if (show('variableDictionary') && dictionaryRows.length > 0) {
+      const dictHtml = dictionaryRows
+        .map(
+          (r) =>
+            `<tr><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.role)}</td><td>${escapeHtml(r.domainOrRange)}</td><td>${escapeHtml(
+              r.description
+            )}</td></tr>`
+        )
+        .join('');
+      ch4Parts += `<h3>Table 4.2: Variable Dictionary</h3><table><thead><tr><th>Variable</th><th>Role</th><th>Domain / Range</th><th>Operational Description</th></tr></thead><tbody>${dictHtml}</tbody></table>`;
+    }
+    if (show('statisticalAnalysis')) {
+      const statItems = analyses
+        .map((a, idx) => {
+          let r: any = {};
+          try {
+            r = JSON.parse(a.results || '{}');
+          } catch {}
+          return (
+            `<div style="margin:10px 0;padding:10px;border:1px solid #e5e5e5;background:#fafafa;">` +
+            `<strong>Analysis 4.${idx + 1}: ${escapeHtml(a.title)} (${escapeHtml(a.analysisType)})</strong>` +
+            (r.apaString ? `<div style="margin-top:6px;font-style:italic;background:#fff;padding:8px;border-left:2px solid #0a0a0a;">${escapeHtml(r.apaString)}</div>` : '') +
+            (opts.includeStatInterpretations && a.interpretation ? `<p style="margin:6px 0 0;">${escapeHtml(a.interpretation)}</p>` : '') +
+            `</div>`
+          );
+        })
+        .join('');
+      ch4Parts += `<h3>4.3 Inferential Statistical Analysis (${analyses.length})</h3>${statItems || '<p>No saved statistical analyses selected.</p>'}`;
+    }
+    parts.push(`<h2>Chapter 4: Exploratory Data Analysis &amp; Statistical Findings</h2>${ch4Parts}`);
   }
 
   if (show('mlDiagnostics')) {
@@ -266,7 +269,7 @@ export function buildArchivalReportHtml(payload: HtmlExportPayload): string {
 
         return (
           `<div style="margin:12px 0;padding:12px;border:1px solid #d4d4d4;background:#fafafa;">` +
-          `<strong>Model 6.${idx + 1}: ${escapeHtml(m.name)}</strong> (${escapeHtml(String(m.algorithm || '').toUpperCase())} • Target: ${escapeHtml(m.targetColumn || '—')})` +
+          `<strong>Model 5.${idx + 1}: ${escapeHtml(m.name)}</strong> (${escapeHtml(String(m.algorithm || '').toUpperCase())} • Target: ${escapeHtml(m.targetColumn || '—')})` +
           `<div style="margin:8px 0;font-family:monospace;font-size:12px;">${escapeHtml(metricBadges.join(' | ') || 'Metrics recorded')}</div>` +
           cmHtml +
           fiHtml +
@@ -274,7 +277,11 @@ export function buildArchivalReportHtml(payload: HtmlExportPayload): string {
         );
       })
       .join('');
-    parts.push(`<h2>Chapter 6: Machine Learning Analysis (${mlModels.length})</h2>${mlHtml || '<p>No saved ML models selected.</p>'}`);
+    parts.push(
+      `<h2>Chapter 5: Machine Learning Results (${mlModels.length})</h2>` +
+        (narratives.mlNarrativeText ? `<p>${nl2br(narratives.mlNarrativeText)}</p>` : '') +
+        (mlHtml || '<p>No trained ML models linked to this dataset yet.</p>')
+    );
   }
 
   if (show('figures')) {
@@ -286,7 +293,7 @@ export function buildArchivalReportHtml(payload: HtmlExportPayload): string {
           )}</figcaption></figure>`
       )
       .join('\n');
-    parts.push(`<h2>Chapter 7: Scientific Figure Gallery (${figures.length})</h2>${svgBlocks || '<p>No validated figures included.</p>'}`);
+    parts.push(`<h3>5.3 Scientific Figure Gallery (${figures.length})</h3>${svgBlocks || '<p>No validated figures included.</p>'}`);
   }
 
   enabledCustom
@@ -297,13 +304,13 @@ export function buildArchivalReportHtml(payload: HtmlExportPayload): string {
 
   if (show('discussion')) {
     parts.push(
-      `<h2>Chapter 8: Discussion &amp; Limitations</h2><p>${nl2br(narratives.discussionText)}</p>` +
+      `<h2>Chapter 6: Discussion &amp; Limitations</h2><p>${nl2br(narratives.discussionText)}</p>` +
         (narratives.limitationsText ? `<div style="background:#fafafa;padding:10px;border:1px solid #e5e5e5;margin-top:8px;">${nl2br(narratives.limitationsText)}</div>` : '')
     );
   }
 
   if (show('conclusion')) {
-    parts.push(`<h2>Chapter 9: Conclusion</h2><p>${nl2br(narratives.conclusionText)}</p>`);
+    parts.push(`<h2>Chapter 7: Conclusion &amp; Future Scope</h2><p>${nl2br(narratives.conclusionText)}</p>`);
   }
 
   enabledCustom

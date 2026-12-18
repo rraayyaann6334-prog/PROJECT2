@@ -210,7 +210,7 @@ export function inspectDataset(rows: Record<string, any>[]): {
     }
 
     const type = detectColumnType(rawValues);
-    const uniqueValues = Array.from(new Set(nonNulls));
+    const uniqueSet = new Set(nonNulls);
     const sampleValues = nonNulls.slice(0, 5);
 
     const meta: ColumnMetadata = {
@@ -218,7 +218,7 @@ export function inspectDataset(rows: Record<string, any>[]): {
       type,
       missingCount,
       missingPercentage: Math.round(missingPercentage * 100) / 100,
-      uniqueCount: uniqueValues.length,
+      uniqueCount: uniqueSet.size,
       sampleValues,
     };
 
@@ -300,12 +300,15 @@ export function inspectDataset(rows: Record<string, any>[]): {
     return meta;
   });
 
-  // Calculate duplicate rows using exact JSON signatures (sample above 25,000 rows)
+  // Calculate duplicate rows using delimiter-joined signatures (O(n) fast pass)
   const sampleForDuplicates = rows.length > 25000 ? rows.slice(0, 25000) : rows;
   const rowSignatures = new Set<string>();
   let duplicateRowsCount = 0;
   for (const row of sampleForDuplicates) {
-    const sig = JSON.stringify(colNames.map((c) => row[c] ?? null));
+    let sig = '';
+    for (let ci = 0; ci < colNames.length; ci++) {
+      sig += (row[colNames[ci]] ?? '') + '\x1f';
+    }
     if (rowSignatures.has(sig)) {
       duplicateRowsCount++;
     } else {

@@ -31,6 +31,7 @@ model Project {
   conversations   AiConversation[]
   autoMlJobs      AutoMlJob[]
   autoMlArtifacts AutoMlModelArtifact[]
+  reportJobs      ReportGenerationJob[]
 }
 
 model ProjectAuthor {
@@ -322,4 +323,26 @@ model AutoMlModelArtifact {
 
   @@index([projectId])
   @@index([jobId])
+}
+
+model ReportGenerationJob {
+  id             String    @id @default(uuid())
+  projectId      String
+  datasetId      String?
+  status         String    @default("QUEUED") // QUEUED | PROCESSING | COMPLETED | FAILED
+  progressPct    Int       @default(0)
+  currentStage   String    @default("Queued")
+  targetChapter  String    @default("all") // all | abstract | introduction | literatureReview | materialsMethods | edaNarrative | mlNarrative | discussion | conclusion
+  writingMode    String    @default("detailed_research") // concise_academic | standard_academic | detailed_research
+  chaptersJson   String    @default("{}")
+  evidenceJson   String    @default("{}")
+  errorMessage   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  completedAt    DateTime?
+
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, datasetId])
+  @@index([status])
 }
