@@ -55,9 +55,12 @@ export async function POST(
       abstract = '',
       keywords = [],
       introduction = '',
+      problemStatement = '',
+      researchAim = '',
       literatureReview = '',
       researchGap = '',
       objectives = '',
+      researchQuestions = '',
       hypotheses = '',
       materialsMethods = '',
       edaNarrative = '',
@@ -330,19 +333,29 @@ export async function POST(
       );
     }
 
-    // Chapter 1: Introduction, Objectives, Hypotheses
+    // Chapter 1: Introduction, Problem Statement, Aim, Objectives, Hypotheses
     if (isEnabled('introduction')) {
-      children.push(createHeading1('CHAPTER 1: INTRODUCTION, OBJECTIVES & HYPOTHESES'));
+      children.push(createHeading1('CHAPTER 1: INTRODUCTION, PROBLEM STATEMENT & HYPOTHESES'));
       children.push(...createParagraphs(introduction));
+      if (problemStatement) {
+        children.push(createHeading2('1.2 Problem Statement'), ...createParagraphs(problemStatement));
+      }
       if (optEnabled('includeObjectivesAndHypotheses')) {
-        if (researchGap) {
-          children.push(createHeading2('1.2 Research Gap & Problem Statement'), ...createParagraphs(researchGap));
+        if (researchAim) {
+          children.push(createHeading2('1.3 Research Aim & Gap'), ...createParagraphs(researchAim));
+          if (researchGap) children.push(...createParagraphs(researchGap));
+        } else if (researchGap) {
+          children.push(createHeading2('1.3 Research Gap'), ...createParagraphs(researchGap));
         }
         if (objectives) {
-          children.push(createHeading2('1.3 Research Objectives'), ...createParagraphs(objectives));
+          children.push(createHeading2('1.4 Research Objectives'), ...createParagraphs(objectives));
         }
-        if (hypotheses) {
-          children.push(createHeading2('1.4 Research Questions & Statistical Hypotheses'), ...createParagraphs(hypotheses));
+        if (researchQuestions || hypotheses) {
+          children.push(
+            createHeading2('1.5 Research Questions & Statistical Hypotheses'),
+            ...(researchQuestions ? createParagraphs(researchQuestions) : []),
+            ...(hypotheses ? createParagraphs(hypotheses) : [])
+          );
         }
       }
     }

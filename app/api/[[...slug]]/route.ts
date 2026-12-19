@@ -85,6 +85,7 @@ async function dispatch(
     else if (method === 'POST') response = await datasets.POST(req);
   } else if (s0 === 'datasets' && s1 && slug.length === 2) {
     if (method === 'GET') response = await datasetsId.GET(req, ctx!);
+    else if (method === 'PUT') response = await datasetsId.PUT(req, ctx!);
     else if (method === 'DELETE') response = await datasetsId.DELETE(req, ctx!);
   } else if (s0 === 'datasets' && s1 && s2 === 'clean' && slug.length === 3 && method === 'POST') {
     response = await datasetsIdClean.POST(req, ctx!);

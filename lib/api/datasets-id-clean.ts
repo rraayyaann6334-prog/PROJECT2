@@ -3,6 +3,7 @@ import fs from 'fs';
 import prisma from '@/lib/db';
 import { readDatasetFile, saveDatasetFile } from '@/lib/local-storage';
 import { applyCleaningStep, inspectDataset, CleaningStep } from '@/lib/data-processor';
+import { buildDatasetUnderstanding } from '@/lib/dataset-understanding';
 
 export async function POST(
   req: NextRequest,
@@ -65,7 +66,25 @@ export async function POST(
 
       targetDataset = await prisma.dataset.update({
         where: { id: targetDataset.id },
-        data: { filePath, fileSizeBytes: sizeBytes },
+        data: {
+          filePath,
+          fileSizeBytes: sizeBytes,
+          understandingJson: JSON.stringify(
+            buildDatasetUnderstanding({
+              datasetId: targetDataset.id,
+              projectId: originalDataset.projectId,
+              datasetName: targetDataset.name,
+              originalFilename: targetDataset.originalFilename,
+              fileType: targetDataset.fileType,
+              rowCount: rows.length,
+              columnCount: columns.length,
+              fileSizeBytes: sizeBytes,
+              columns,
+              qualityReport,
+              rowsSample: rows.slice(0, 2000),
+            })
+          ),
+        },
       });
     } else {
       // Overwrite current
@@ -86,6 +105,21 @@ export async function POST(
           isCleaned: true,
           cleaningSteps: JSON.stringify(steps),
           filePath,
+          understandingJson: JSON.stringify(
+            buildDatasetUnderstanding({
+              datasetId: originalDataset.id,
+              projectId: originalDataset.projectId,
+              datasetName: originalDataset.name,
+              originalFilename: originalDataset.originalFilename,
+              fileType: originalDataset.fileType,
+              rowCount: rows.length,
+              columnCount: columns.length,
+              fileSizeBytes: sizeBytes,
+              columns,
+              qualityReport,
+              rowsSample: rows.slice(0, 2000),
+            })
+          ),
         },
       });
     }

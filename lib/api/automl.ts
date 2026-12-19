@@ -94,12 +94,20 @@ export async function analyzeDataset(req: NextRequest) {
       return NextResponse.json({ error: 'Dataset not found' }, { status: 404 });
     }
 
+    const savedUnd = safeJsonParse<Record<string, any>>(dataset.understandingJson, {});
+    const resolvedTarget = targetOverride || savedUnd?.userConfirmedTarget || null;
+    const resolvedTask =
+      taskOverride ||
+      (savedUnd?.userConfirmed && savedUnd?.primaryTask && savedUnd.primaryTask !== 'descriptive_only'
+        ? savedUnd.primaryTask
+        : null);
+
     const runServerlessAnalyze = () => {
       const rows = loadDatasetRowsForAutoMl(dataset);
       const analysis = analyzeDatasetServerless(rows, {
-        researchObjective,
-        taskOverride,
-        targetOverride,
+        researchObjective: researchObjective || savedUnd?.suggestedProblemFocus || '',
+        taskOverride: resolvedTask,
+        targetOverride: resolvedTarget,
         computeBudget,
       });
       return NextResponse.json({
@@ -122,9 +130,9 @@ export async function analyzeDataset(req: NextRequest) {
       const analysis = await runPythonAutoMlAction('analyze', {
         filePath,
         fileType: filePath.endsWith('.json') ? 'json' : dataset.fileType,
-        researchObjective,
-        taskOverride,
-        targetOverride,
+        researchObjective: researchObjective || savedUnd?.suggestedProblemFocus || '',
+        taskOverride: resolvedTask,
+        targetOverride: resolvedTarget,
         computeBudget,
       });
 
@@ -209,6 +217,14 @@ export async function startTrainingJob(req: NextRequest) {
       return NextResponse.json({ error: 'Dataset not found' }, { status: 404 });
     }
 
+    const savedUnd = safeJsonParse<Record<string, any>>(dataset.understandingJson, {});
+    const resolvedTarget = targetOverride || savedUnd?.userConfirmedTarget || null;
+    const resolvedTask =
+      taskOverride ||
+      (savedUnd?.userConfirmed && savedUnd?.primaryTask && savedUnd.primaryTask !== 'descriptive_only'
+        ? savedUnd.primaryTask
+        : null);
+
     const job = await prisma.autoMlJob.create({
       data: {
         projectId,
@@ -216,9 +232,9 @@ export async function startTrainingJob(req: NextRequest) {
         status: 'queued',
         progressPct: 2,
         currentStage: 'Initializing Automated ML orchestrator',
-        researchObjective: String(researchObjective || ''),
-        taskType: String(taskOverride || ''),
-        targetColumn: targetOverride ? String(targetOverride) : null,
+        researchObjective: String(researchObjective || savedUnd?.suggestedProblemFocus || ''),
+        taskType: String(resolvedTask || ''),
+        targetColumn: resolvedTarget ? String(resolvedTarget) : null,
         primaryMetric: String(primaryMetric || ''),
         configJson: JSON.stringify({
           computeBudget,
@@ -238,9 +254,9 @@ export async function startTrainingJob(req: NextRequest) {
           jobId: job.id,
           rows,
           datasetName: dataset.name,
-          researchObjective,
-          taskOverride,
-          targetOverride,
+          researchObjective: researchObjective || savedUnd?.suggestedProblemFocus || '',
+          taskOverride: resolvedTask,
+          targetOverride: resolvedTarget,
           timeColumn,
           primaryMetric,
           computeBudget,
@@ -279,9 +295,9 @@ export async function startTrainingJob(req: NextRequest) {
         filePath,
         fileType: filePath.endsWith('.json') ? 'json' : dataset.fileType,
         datasetName: dataset.name,
-        researchObjective,
-        taskOverride,
-        targetOverride,
+        researchObjective: researchObjective || savedUnd?.suggestedProblemFocus || '',
+        taskOverride: resolvedTask,
+        targetOverride: resolvedTarget,
         timeColumn,
         groupColumn,
         primaryMetric,

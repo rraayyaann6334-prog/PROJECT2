@@ -67,6 +67,7 @@ model Dataset {
   fileSizeBytes      Int       @default(0)
   columnsMetadata    String    @default("[]") // JSON array of column objects
   dataQualityReport  String    @default("{}") // JSON summary
+  understandingJson  String    @default("{}") // Central Dataset Understanding Engine profile
   isCleaned          Boolean   @default(false)
   parentDatasetId    String?
   cleaningSteps      String    @default("[]") // JSON array

@@ -31,9 +31,12 @@ export interface HtmlExportPayload {
   abstractText: string;
   narratives: {
     introText: string;
+    problemStatementText?: string;
+    researchAimText?: string;
     litReviewText: string;
     researchGapText: string;
     objectivesText: string;
+    researchQuestionsText?: string;
     hypothesesText: string;
     materialsMethodsText: string;
     edaNarrativeText?: string;
@@ -150,12 +153,15 @@ export function buildArchivalReportHtml(payload: HtmlExportPayload): string {
 
   if (show('introduction')) {
     let subHtml = `<p>${nl2br(narratives.introText)}</p>`;
+    if (narratives.problemStatementText) subHtml += `<h3>1.2 Problem Statement</h3><p>${nl2br(narratives.problemStatementText)}</p>`;
     if (opts.includeObjectivesAndHypotheses) {
+      if (narratives.researchAimText) subHtml += `<h3>1.3 Research Aim</h3><p>${nl2br(narratives.researchAimText)}</p>`;
       if (narratives.researchGapText) subHtml += `<h3>Research Gap</h3><p>${nl2br(narratives.researchGapText)}</p>`;
-      if (narratives.objectivesText) subHtml += `<h3>Research Objectives</h3><p>${nl2br(narratives.objectivesText)}</p>`;
+      if (narratives.objectivesText) subHtml += `<h3>1.4 Research Objectives</h3><p>${nl2br(narratives.objectivesText)}</p>`;
+      if (narratives.researchQuestionsText) subHtml += `<h3>1.5 Research Questions</h3><p>${nl2br(narratives.researchQuestionsText)}</p>`;
       if (narratives.hypothesesText) subHtml += `<h3>Hypotheses</h3><p>${nl2br(narratives.hypothesesText)}</p>`;
     }
-    parts.push(`<h2>Chapter 1: Introduction &amp; Hypotheses</h2>${subHtml}`);
+    parts.push(`<h2>Chapter 1: Introduction, Problem Statement &amp; Hypotheses</h2>${subHtml}`);
   }
 
   if (show('literatureReview')) {

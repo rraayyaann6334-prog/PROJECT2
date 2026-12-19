@@ -3,6 +3,7 @@ import {
   computeFigureGeometry,
 } from '@/lib/figure-engine';
 import { pickBestTargetColumn } from './target-selector';
+import { buildDatasetUnderstanding } from './dataset-understanding';
 
 export interface ReferenceItem {
   id: string;
@@ -532,8 +533,8 @@ export function getCanonicalProjectSummary(project: any, targetDatasetId?: strin
 }
 
 /**
- * Generates dynamic, scientifically honest narrative chapters grounded solely in the active dataset,
- * its analyses, and its dataset-matched ML models.
+ * Generates clean, domain-anchored narrative placeholders strictly from the active dataset's
+ * DatasetUnderstanding profile before Groq AI chapters finish (never generic software boilerplate).
  */
 export function buildDynamicReportNarratives(params: {
   project: any;
@@ -548,83 +549,136 @@ export function buildDynamicReportNarratives(params: {
     dataset?.id
   );
 
-  const dsName = canonical?.datasetName || 'the active dataset';
-  const rows = canonical?.rowCount || 0;
-  const cols = canonical?.columnCount || 0;
-  const numCount = canonical?.numericFeatureCount || 0;
-  const targetName = canonical?.targetVariableName || 'primary outcome';
+  let colsMeta: any[] = [];
+  let qualityObj: any = {};
+  let storedUnd: any = null;
+  try { colsMeta = JSON.parse(dataset?.columnsMetadata || '[]'); } catch {}
+  try { qualityObj = JSON.parse(dataset?.dataQualityReport || '{}'); } catch {}
+  try {
+    const parsed = JSON.parse(dataset?.understandingJson || '{}');
+    if (parsed && parsed.domainSummary) storedUnd = parsed;
+  } catch {}
+
+  const understanding =
+    storedUnd ||
+    buildDatasetUnderstanding({
+      datasetId: dataset?.id || 'dataset',
+      projectId: project?.id || 'project',
+      datasetName: canonical?.datasetName || dataset?.name || 'Active Dataset',
+      originalFilename: dataset?.originalFilename || 'dataset.csv',
+      fileType: dataset?.fileType || 'csv',
+      rowCount: canonical?.rowCount || 0,
+      columnCount: canonical?.columnCount || colsMeta.length,
+      fileSizeBytes: dataset?.fileSizeBytes || 0,
+      columns: colsMeta,
+      qualityReport: qualityObj,
+      projectTitle: project?.title,
+      fieldOfStudy: project?.fieldOfStudy,
+      userConfirmedTarget: canonical?.targetVariableName,
+    });
+
+  const dsName = understanding.datasetName || 'the active dataset';
+  const rows = understanding.rowCount || 0;
+  const cols = understanding.columnCount || 0;
+  const numCount = understanding.numericalVariables?.length ?? canonical?.numericFeatureCount ?? 0;
+  const targetName = understanding.targetVariable || canonical?.targetVariableName || 'primary outcome';
   const classDist = canonical?.classDistributionText;
+  const domainLabel = understanding.domain;
 
   const keywords: string[] = [
-    project?.fieldOfStudy || 'Empirical Science',
-    dsName.replace(/_/g, ' '),
-    ...(targetName ? [`Target: ${targetName}`] : []),
-    ...(analyses.length > 0 ? ['Hypothesis Testing', 'Effect Size Analysis'] : []),
-    ...(mlModels.length > 0 ? ['Supervised Classification', 'ROC-AUC Evaluation'] : []),
-    'Reproducible Scientific Reporting',
+    domainLabel,
+    ...understanding.literatureSearchTerms.slice(0, 3),
+    ...(targetName ? [`Target Variable: ${targetName}`] : []),
+    ...(mlModels.length > 0 ? [`${understanding.primaryTask} Modeling`, 'Model Evaluation'] : []),
   ];
 
   const statSummaryClause = canonical?.topAnalysis
-    ? `Hypothesis testing (${canonical.topAnalysis.title}) yielded p ${canonical.topAnalysis.pValFormatted || ''}${canonical.topAnalysis.cohensD ? ` with Cohen's d = ${canonical.topAnalysis.cohensD}` : ''}.`
-    : `Exploratory profiling quantified empirical distributions across all ${cols} variables (${numCount} numerical descriptors).`;
+    ? `Statistical evaluation (${canonical.topAnalysis.title}) recorded p ${canonical.topAnalysis.pValFormatted || ''}${canonical.topAnalysis.cohensD ? ` (Cohen's d = ${canonical.topAnalysis.cohensD})` : ''}.`
+    : `Exploratory diagnostics profiled ${rows.toLocaleString()} observations across ${cols} recorded variables.`;
 
   const mlSummaryClause = canonical?.topModel
     ? canonical.topModel.accuracy
-      ? `Supervised ${canonical.topModel.algorithm.replace(/_/g, ' ')} predicting "${canonical.topModel.targetColumn}" on N=${canonical.topModel.testSize ?? 'holdout'} test observations achieved Accuracy = ${canonical.topModel.accuracy}, Precision = ${canonical.topModel.precision || '—'}, Recall = ${canonical.topModel.recall || '—'}, F1 = ${canonical.topModel.f1Score || '—'}${canonical.topModel.rocAuc ? `, and ROC-AUC = ${canonical.topModel.rocAuc}` : ''}.`
+      ? `${canonical.topModel.name} predicting "${canonical.topModel.targetColumn}" achieved holdout Accuracy = ${canonical.topModel.accuracy}, Precision = ${canonical.topModel.precision || '—'}, Recall = ${canonical.topModel.recall || '—'}, F1 = ${canonical.topModel.f1Score || '—'}${canonical.topModel.rocAuc ? `, and ROC-AUC = ${canonical.topModel.rocAuc}` : ''}.`
       : canonical.topModel.r2
-      ? `Regression model (${canonical.topModel.algorithm.replace(/_/g, ' ')}) predicting "${canonical.topModel.targetColumn}" achieved R² = ${canonical.topModel.r2}, RMSE = ${canonical.topModel.rmse || '—'}, and MAE = ${canonical.topModel.mae || '—'}.`
-      : `Trained ${canonical.topModel.algorithm.replace(/_/g, ' ')} (${canonical.topModel.taskType}) linked cleanly to "${dsName}"${canonical.topModel.silhouetteScore ? ` with Silhouette = ${canonical.topModel.silhouetteScore}` : ''}.`
-    : `No supervised machine-learning model is currently saved for "${dsName}".`;
+      ? `${canonical.topModel.name} predicting "${canonical.topModel.targetColumn}" achieved R² = ${canonical.topModel.r2}, RMSE = ${canonical.topModel.rmse || '—'}, and MAE = ${canonical.topModel.mae || '—'}.`
+      : `${canonical.topModel.name} (${canonical.topModel.taskType}) completed evaluation on "${dsName}".`
+    : `Machine learning model evaluation remains pending AutoML execution targeting "${targetName}".`;
 
   const abstract =
-    `Background: This study investigates "${project?.title || dsName}" within ${canonical?.fieldOfStudy || 'quantitative research'}. ` +
-    `Methods: We analyzed N = ${rows} complete observations across p = ${cols} recorded attributes (${numCount} continuous numerical features${classDist ? `; target classes: ${classDist}` : ''}) ingested directly from "${dsName}" with strict leakage-free validation. ` +
-    `Results: ${statSummaryClause} ${mlSummaryClause} A complete suite of ${figures.length} verified scientific figures is embedded directly from Research Figure Studio. ` +
-    `Conclusions: All reported metrics, hypothesis tests, and visualizations derive strictly from verified underlying observations without fabricated estimates.`;
+    `Pending full Groq AI narrative synthesis for "${understanding.suggestedStudyTitle}": ` +
+    `This ${domainLabel} study investigates "${understanding.suggestedProblemFocus}" using "${dsName}" (N = ${rows.toLocaleString()}, P = ${cols}, target "${targetName}"${classDist ? `: ${classDist}` : ''}). ` +
+    `${statSummaryClause} ${mlSummaryClause} ${figures.length} validated visual figure(s) are prepared.`;
 
   const introduction =
-    `Quantitative research requires end-to-end analytical traceability from raw measurement tables through statistical hypothesis testing, predictive modeling, and graphical synthesis. In the present investigation ("${project?.title || dsName}"), we evaluate empirical patterns across N = ${rows} observations and p = ${cols} variables recorded in "${dsName}".\n\n` +
-    `Specifically, this report focuses on characterising baseline data quality (overall missing observation rate: ${canonical?.missingRate ?? 0}%, duplicate rows: ${canonical?.duplicateCount ?? 0}), testing inter-group differences across "${targetName}"${classDist ? ` [${classDist}]` : ''}, and validating out-of-sample predictive generalization using deterministic machine-learning splits.`;
+    `${understanding.domainSummary} Within ${domainLabel} (${understanding.domainSubtopic}), understanding the empirical drivers of "${targetName}" requires systematic evaluation of numerical, categorical, and contextual predictors across all N = ${rows.toLocaleString()} observations in "${dsName}".\n\n` +
+    `Click "Generate AI Chapters" (or "Regenerate Ch. 1") to synthesize a full Groq-authored academic introduction covering domain background, practical motivation, and significance.`;
+
+  const problemStatement =
+    `Core Research Problem (${domainLabel}): ${understanding.suggestedProblemFocus} ` +
+    `Across "${dsName}" (N = ${rows.toLocaleString()}, P = ${cols}), characterizing which predictors reliably associate with "${targetName}" requires statistical and predictive modeling capable of handling ${understanding.isImbalanced ? `an observed ${understanding.imbalanceRatio}:1 class imbalance` : 'multivariate feature interactions'} without leakage.`;
 
   const literatureReview =
-    `Status Notice — Pending AI Literature Retrieval: Click "Generate AI Chapters" (or "Regenerate Chapter 2") to query verified peer-reviewed DOIs (OpenAlex / CrossRef) specific to "${dsName}" (${targetName}) and synthesize empirical literature without fabricating references.`;
+    `Awaiting Groq AI domain literature synthesis using verified OpenAlex / CrossRef references matched to: ${understanding.literatureSearchTerms.join(', ')}.`;
 
   const researchGap =
-    `Without unified linkage between dataset versioning, statistical hypothesis testing, ML holdout evaluation, and publication figure generation, scientific reports risk cross-dataset mismatch, truncated distributions, or unverified graphical assertions. This report resolves that gap through strict dataset-ID binding across "${dsName}".`;
+    `Prior domain applications frequently overlook strict fold-isolated preprocessing or report scalar accuracy without balanced discrimination metrics across "${targetName}". Addressing both gaps on "${dsName}" improves empirical interpretability.`;
+
+  const researchAim =
+    `To systematically analyze "${dsName}" (N = ${rows.toLocaleString()}, P = ${cols}) within ${domainLabel} and determine the principal predictors and predictive generalization achievable for target "${targetName}".`;
 
   const objectives =
-    `1. Primary Objective: Profile distribution structure, outliers, and variable associations across N = ${rows} observations and p = ${cols} columns in "${dsName}".\n\n` +
-    `2. Secondary Objective: Quantify statistical group separation across "${targetName}" and evaluate holdout classification performance strictly on the active dataset partition.`;
+    `1. Characterize baseline distributions, missingness (${understanding.missingValueRate}%), duplicates (${understanding.duplicateRowsCount}), and outlier spread across ${cols} attributes in "${dsName}".\n` +
+    `2. Quantify pairwise feature relationships and covariate associations with "${targetName}".\n` +
+    `3. Evaluate statistically testable differences across predictor groups where applicable.\n` +
+    `4. Benchmark suitable ${understanding.primaryTask} models predicting "${targetName}" using leakage-free validation.\n` +
+    `5. Interpret dominant predictors and model limitations in the context of ${domainLabel}.`;
+
+  const researchQuestions =
+    `RQ1: How are the ${numCount} numerical and ${understanding.categoricalVariables?.length ?? 0} categorical variables distributed across classes or ranges of "${targetName}" in "${dsName}"?\n` +
+    `RQ2: Which domain predictors exhibit the strongest measurable association with "${targetName}"?`;
 
   const hypotheses =
-    `• Null Hypothesis (H₀): Feature distributions do not differ significantly across levels of "${targetName}", and supervised feature combinations do not outperform chance classification (ROC-AUC = 0.500).\n\n` +
-    `• Alternative Hypothesis (H₁): Key continuous predictors exhibit measurable divergence across "${targetName}" (α = 0.05), yielding above-chance out-of-sample discrimination.`;
+    `• Null Hypothesis (H₀): Measured predictors in "${dsName}" show no statistically meaningful divergence or predictive utility for "${targetName}".\n` +
+    `• Alternative Hypothesis (H₁): Specific domain features carry measurable discriminatory or predictive signal for "${targetName}" beyond chance baseline.`;
 
   const materialsMethods =
-    `Source Dataset: "${dsName}" (N = ${rows} rows × p = ${cols} columns; quality score ${canonical?.qualityScore}/100; missing rate ${canonical?.missingRate ?? 0}%; duplicates ${canonical?.duplicateCount ?? 0}; IQR-flagged values ${canonical?.outlierCount ?? 0}).\n\n` +
-    `Analytical Pipeline: Parametric tests use Welch's unequal-variance t-test and One-Way ANOVA alongside non-parametric corroboration. Machine learning models standardize features strictly on the training split (StandardScaler, deterministic seed = 42) prior to evaluating on the independent stratified holdout partition. Multivariate PCA uses standardized Z-score eigenvalue decomposition across numeric predictors (excluding record identifiers).`;
+    `Source Dataset: "${dsName}" (${understanding.sourceHint}; N = ${rows.toLocaleString()} × P = ${cols}; quality score ${understanding.qualityScore}/100). ` +
+    `${analyses.length > 0 ? `${analyses.length} statistical test(s) completed.` : 'Statistical hypothesis tests pending.'} ` +
+    `${mlModels.length > 0 ? `${mlModels.length} machine learning model(s) trained targeting "${targetName}".` : 'Predictive modeling pending AutoML execution.'}`;
+
+  const edaNarrative =
+    `Exploratory summary for "${dsName}" covers ${cols} attributes targeting "${targetName}" (${understanding.classDistribution.map((d: any) => `${d.value}: ${d.count} (${d.pct}%)`).join(', ') || 'continuous distribution'}).`;
+
+  const mlNarrative =
+    mlModels.length > 0
+      ? mlSummaryClause
+      : 'No completed machine learning experiments are available for this dataset. Run AutoML Studio before generating the machine learning results chapter.';
 
   const discussion =
-    `Empirical analysis of "${dsName}" (N = ${rows}, p = ${cols}) establishes concrete measurable structure across ${numCount} quantitative descriptors. ` +
-    `${canonical?.topAnalysis ? `Primary hypothesis evaluation (${canonical.topAnalysis.title}) confirmed p ${canonical.topAnalysis.pValFormatted}${canonical.topAnalysis.cohensD ? ` (Cohen's d = ${canonical.topAnalysis.cohensD})` : ''}, distinguishing statistical significance from practical effect magnitude. ` : ''}` +
-    `${canonical?.topModel ? `In predictive modeling, ${canonical.topModel.name} (${canonical.topModel.algorithm.replace(/_/g, ' ')}) achieved ${canonical.topModel.accuracy ? `${canonical.topModel.accuracy} accuracy` : canonical.topModel.r2 ? `R² = ${canonical.topModel.r2}` : 'verified out-of-sample metrics'}${canonical.topModel.rocAuc ? ` and ROC-AUC = ${canonical.topModel.rocAuc}` : ''} on N = ${canonical.topModel.testSize ?? 'holdout'} unseen test samples, demonstrating measurable generalization across holdout instances.` : 'No ML evaluation metrics are reported because no trained model is currently linked to this dataset.'}`;
+    `Empirical patterns observed in "${dsName}" establish measurable relationships around "${targetName}". ${mlModels.length > 0 ? mlSummaryClause : 'Completing AutoML experiments will allow comparative evaluation alongside exploratory findings.'}`;
 
   const limitations =
-    `1. Retrospective / Single-Cohort Constraints: Conclusions reflect the N = ${rows} observations present in "${dsName}" and require external cohort validation prior to clinical or translational deployment.\n\n` +
-    `2. Excluded Unsupported Visuals: Chart topologies lacking required domain variables (e.g. survival follow-up time/censoring indicators or differential expression log2-fold-change + p-values) are intentionally excluded rather than approximated.`;
+    `Findings apply strictly within "${dsName}" (N = ${rows.toLocaleString()} records). ${understanding.suitabilityWarnings.join(' ') || 'External independent cohort validation is required prior to operational deployment.'}`;
 
   const conclusion =
-    `This report provides a verified, deterministic synthesis of "${dsName}" (N = ${rows} × ${cols}), integrating Figure Studio visualizations, Table 1/Table 2 statistical summaries, and holdout ML evaluation outputs directly from the single-source project registry.`;
+    `This study profiled "${dsName}" across ${cols} ${domainLabel} attributes targeting "${targetName}", integrating ${figures.length} validated visualizations${mlModels.length > 0 ? ` and ${mlModels.length} evaluated predictive model(s)` : ' pending AutoML modeling'}.`;
 
   return {
+    suggestedTitle: understanding.suggestedStudyTitle,
+    researchDomain: domainLabel,
     keywords,
     abstract,
     introduction,
+    problemStatement,
     literatureReview,
     researchGap,
+    researchAim,
     objectives,
+    researchQuestions,
     hypotheses,
     materialsMethods,
+    edaNarrative,
+    mlNarrative,
     discussion,
     limitations,
     conclusion,

@@ -148,13 +148,15 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
   const [contentOptions, setContentOptions] = useState<ReportContentOptions>(DEFAULT_REPORT_OPTIONS);
   const [customSections, setCustomSections] = useState<CustomReportSection[]>([]);
 
-  // Editable Narrative Texts (seeded dynamically from active dataset)
+  // Editable Narrative Texts (seeded dynamically from active dataset understanding)
   const [abstractText, setAbstractText] = useState('');
   const [keywords, setKeywords] = useState<string[]>([]);
   const [introText, setIntroText] = useState('');
-  const [litReviewText, setLitReviewText] = useState('');
+  const [problemStatementText, setProblemStatementText] = useState('');
   const [researchGapText, setResearchGapText] = useState('');
+  const [researchAimText, setResearchAimText] = useState('');
   const [objectivesText, setObjectivesText] = useState('');
+  const [researchQuestionsText, setResearchQuestionsText] = useState('');
   const [hypothesesText, setHypothesesText] = useState('');
   const [materialsMethodsText, setMaterialsMethodsText] = useState('');
   const [edaNarrativeText, setEdaNarrativeText] = useState('');
@@ -163,12 +165,20 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
   const [limitationsText, setLimitationsText] = useState('');
   const [conclusionText, setConclusionText] = useState('');
 
-  // Background AI Chapter Generation Job State (QUEUED -> PROCESSING -> COMPLETED / FAILED)
+  // Central Dataset Understanding & Target/Topic Confirmation state
+  const [datasetUnderstanding, setDatasetUnderstanding] = useState<any>(null);
+  const [confirmedTargetInput, setConfirmedTargetInput] = useState('');
+  const [confirmedTaskInput, setConfirmedTaskInput] = useState('classification');
+  const [confirmedTopicInput, setConfirmedTopicInput] = useState('');
+  const [savingUnderstanding, setSavingUnderstanding] = useState(false);
+
+  // Background AI Chapter Generation Job State (QUEUED -> PROCESSING -> COMPLETED / PARTIAL / FAILED)
   const [writingMode, setWritingMode] = useState<'concise_academic' | 'standard_academic' | 'detailed_research'>('detailed_research');
   const [manuallyEditedChapters, setManuallyEditedChapters] = useState<string[]>([]);
   const [preserveEditedChapters, setPreserveEditedChapters] = useState(true);
   const [reportGenJob, setReportGenJob] = useState<any>(null);
   const [generatingChapterKey, setGeneratingChapterKey] = useState<string | null>(null);
+  const [failedChapters, setFailedChapters] = useState<string[]>([]);
   const [needsSourceVerification, setNeedsSourceVerification] = useState(false);
   const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
   const aiJobPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -287,6 +297,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
     [project, activeDatasetId]
   );
 
+  const [litReviewText, setLitReviewText] = useState('');
   const populateDynamicNarratives = (ds: any, analyses: any[], models: any[], figures: any[]) => {
     if (!project || !ds) return;
     const dynamic = buildDynamicReportNarratives({
@@ -296,17 +307,95 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
       mlModels: models,
       figures,
     });
+    if (
+      !title ||
+      /^(untitled|scientific research report|new\s+(research|project|study)|test(\s+project)?|project\s*\d*|sample|demo)/i.test(title.trim())
+    ) {
+      setTitle(dynamic.suggestedTitle || project.title || 'Scientific Research Report');
+    }
+    if (!researchCategory || /^(quantitative research|general science|general scientific research)$/i.test(researchCategory.trim())) {
+      if (dynamic.researchDomain) setResearchCategory(dynamic.researchDomain);
+    }
     setKeywords(dynamic.keywords);
     setAbstractText(dynamic.abstract);
     setIntroText(dynamic.introduction);
+    setProblemStatementText(dynamic.problemStatement || '');
     setLitReviewText(dynamic.literatureReview);
     setResearchGapText(dynamic.researchGap);
+    setResearchAimText(dynamic.researchAim || '');
     setObjectivesText(dynamic.objectives);
+    setResearchQuestionsText(dynamic.researchQuestions || '');
     setHypothesesText(dynamic.hypotheses);
     setMaterialsMethodsText(dynamic.materialsMethods);
+    setEdaNarrativeText(dynamic.edaNarrative || '');
+    setMlNarrativeText(dynamic.mlNarrative || '');
     setDiscussionText(dynamic.discussion);
     setLimitationsText(dynamic.limitations);
     setConclusionText(dynamic.conclusion);
+  };
+
+  useEffect(() => {
+    if (!primaryDataset?.id) return;
+    try {
+      const parsed = JSON.parse(primaryDataset.understandingJson || '{}');
+      if (parsed && parsed.domain) {
+        setDatasetUnderstanding(parsed);
+        setConfirmedTargetInput(parsed.targetVariable || '');
+        setConfirmedTaskInput(parsed.primaryTask || 'classification');
+        setConfirmedTopicInput(parsed.userConfirmedTopic || parsed.suggestedStudyTitle || '');
+        return;
+      }
+    } catch {}
+    fetch(`/api/datasets/${primaryDataset.id}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.understanding) {
+          setDatasetUnderstanding(d.understanding);
+          setConfirmedTargetInput(d.understanding.targetVariable || '');
+          setConfirmedTaskInput(d.understanding.primaryTask || 'classification');
+          setConfirmedTopicInput(d.understanding.userConfirmedTopic || d.understanding.suggestedStudyTitle || '');
+        }
+      })
+      .catch(() => {});
+  }, [primaryDataset?.id, primaryDataset?.understandingJson]);
+
+  const handleConfirmDatasetUnderstanding = async () => {
+    if (!primaryDataset) return;
+    setSavingUnderstanding(true);
+    setExportError(null);
+    setExportNotice(null);
+    try {
+      const res = await fetch(`/api/datasets/${primaryDataset.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetVariable: confirmedTargetInput || null,
+          primaryTask: confirmedTaskInput || null,
+          researchTopic: confirmedTopicInput || null,
+        }),
+      });
+      const updated = await res.json();
+      if (!res.ok) throw new Error(updated?.error || 'Failed to save dataset target and research topic');
+      if (updated?.understanding) {
+        setDatasetUnderstanding(updated.understanding);
+        if (confirmedTopicInput.trim()) {
+          setTitle(confirmedTopicInput.trim());
+        } else if (updated.understanding.suggestedStudyTitle) {
+          setTitle(updated.understanding.suggestedStudyTitle);
+        }
+        if (updated.understanding.domain) {
+          setResearchCategory(updated.understanding.domain);
+        }
+      }
+      await loadProjectAndRows(primaryDataset.id);
+      setExportNotice(
+        `Confirmed target "${updated?.understanding?.targetVariable || 'exploratory'}" (${updated?.understanding?.primaryTask || confirmedTaskInput}) & research topic for "${primaryDataset.name}".`
+      );
+    } catch (err: any) {
+      setExportError(err?.message || 'Failed to confirm dataset understanding');
+    } finally {
+      setSavingUnderstanding(false);
+    }
   };
 
   useEffect(() => {
@@ -348,14 +437,35 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
     };
 
     if (shouldUpdate('keywords') && Array.isArray(bundle.keywords) && bundle.keywords.length > 0) setKeywords(bundle.keywords);
+    if (
+      bundle.suggestedTitle &&
+      (!title ||
+        /^(untitled|scientific research report|new\s+(research|project|study)|test(\s+project)?|project\s*\d*|sample|demo)/i.test(title.trim()))
+    ) {
+      setTitle(bundle.suggestedTitle);
+    }
+    if (bundle.researchDomain && (!researchCategory || /^(quantitative research|general science|general scientific research)$/i.test(researchCategory.trim()))) {
+      setResearchCategory(bundle.researchDomain);
+    }
     if (shouldUpdate('abstract') && bundle.abstract) setAbstractText(bundle.abstract);
     if (shouldUpdate('introduction')) {
       if (bundle.introduction) setIntroText(bundle.introduction);
       if (!(preserveEditedChapters && !isSingle && manuallyEditedChapters.includes('researchGap')) && bundle.researchGap) {
         setResearchGapText(bundle.researchGap);
       }
+    }
+    if (shouldUpdate('problemStatement') || shouldUpdate('introduction')) {
+      if (!(preserveEditedChapters && !isSingle && manuallyEditedChapters.includes('problemStatement')) && bundle.problemStatement) {
+        setProblemStatementText(bundle.problemStatement);
+      }
+      if (!(preserveEditedChapters && !isSingle && manuallyEditedChapters.includes('researchAim')) && bundle.researchAim) {
+        setResearchAimText(bundle.researchAim);
+      }
       if (!(preserveEditedChapters && !isSingle && manuallyEditedChapters.includes('objectives')) && bundle.objectives) {
         setObjectivesText(bundle.objectives);
+      }
+      if (!(preserveEditedChapters && !isSingle && manuallyEditedChapters.includes('researchQuestions')) && bundle.researchQuestions) {
+        setResearchQuestionsText(bundle.researchQuestions);
       }
       if (!(preserveEditedChapters && !isSingle && manuallyEditedChapters.includes('hypotheses')) && bundle.hypotheses) {
         setHypothesesText(bundle.hypotheses);
@@ -372,6 +482,9 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
       }
     }
     if (shouldUpdate('conclusion') && bundle.conclusion) setConclusionText(bundle.conclusion);
+    if (Array.isArray(bundle.failedChapters)) {
+      setFailedChapters(bundle.failedChapters);
+    }
     if (bundle.writingMode && ['concise_academic', 'standard_academic', 'detailed_research'].includes(bundle.writingMode)) {
       setWritingMode(bundle.writingMode);
     }
@@ -409,15 +522,23 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         if (j.chapters && Object.keys(j.chapters).length > 0) {
           applyAiGeneratedBundle(j.chapters, j.targetChapter);
         }
-        if (j.status === 'COMPLETED' || j.status === 'FAILED') {
+        if (j.status === 'COMPLETED' || j.status === 'PARTIAL' || j.status === 'FAILED') {
           stopAiJobPolling();
           setGeneratingChapterKey(null);
           aiJobLaunchLockRef.current = false;
           if (j.status === 'COMPLETED') {
+            setFailedChapters([]);
             setExportNotice(
-              `AI Report Synthesis completed (${j.chapters?.aiProviderUsed === 'deterministic' ? 'Grounded Data Engine' : `AI: ${j.chapters?.aiProviderUsed || 'Groq'} / ${j.chapters?.aiModelUsed || ''}`}).`
+              `AI Report Synthesis completed cleanly (${j.chapters?.aiProviderUsed || 'Groq'} / ${j.chapters?.aiModelUsed || ''}).`
+            );
+          } else if (j.status === 'PARTIAL') {
+            const failed = j.chapters?.failedChapters || [];
+            setFailedChapters(failed);
+            setExportError(
+              `Saved completed chapters, but ${failed.length} chapter(s) failed (${failed.join(', ')}). Click "Retry Failed Chapters" to finish cleanly.`
             );
           } else {
+            setFailedChapters(j.chapters?.failedChapters || []);
             setExportError(j.errorMessage || 'Background AI report generation failed.');
           }
         }
@@ -448,7 +569,7 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
     };
   }, [projectId, activeDatasetId]);
 
-  const handleLaunchAiReportGeneration = async (chapter: string = 'all') => {
+  const handleLaunchAiReportGeneration = async (chapter: string = 'all', onlyFailedList?: string[]) => {
     if (!primaryDataset || aiJobLaunchLockRef.current) return;
     aiJobLaunchLockRef.current = true;
     setGeneratingChapterKey(chapter);
@@ -457,11 +578,15 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
 
     try {
       const existingBundle = {
+        suggestedTitle: title,
         keywords,
         abstract: abstractText,
         introduction: introText,
+        problemStatement: problemStatementText,
         researchGap: researchGapText,
+        researchAim: researchAimText,
         objectives: objectivesText,
+        researchQuestions: researchQuestionsText,
         hypotheses: hypothesesText,
         literatureReview: litReviewText,
         materialsMethods: materialsMethodsText,
@@ -471,6 +596,8 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         limitations: limitationsText,
         conclusion: conclusionText,
         verifiedReferences: referencesList,
+        chapterStatuses: reportGenJob?.chapters?.chapterStatuses || {},
+        failedChapters,
       };
       const res = await fetch('/api/reports/generate', {
         method: 'POST',
@@ -480,7 +607,10 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
           datasetId: primaryDataset.id,
           chapter,
           writingMode,
-          preserveChapters: chapter === 'all' && preserveEditedChapters ? manuallyEditedChapters : [],
+          onlyChapters: onlyFailedList && onlyFailedList.length > 0 ? onlyFailedList : undefined,
+          targetVariable: confirmedTargetInput || datasetUnderstanding?.targetVariable || null,
+          researchTopic: confirmedTopicInput || null,
+          preserveChapters: chapter === 'all' && preserveEditedChapters && !onlyFailedList ? manuallyEditedChapters : [],
           existingBundle,
         }),
       });
@@ -938,9 +1068,12 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         abstract: abstractText,
         narratives: {
           introduction: introText,
+          problemStatement: problemStatementText,
+          researchAim: researchAimText,
           literatureReview: litReviewText,
           researchGap: researchGapText,
           objectives: objectivesText,
+          researchQuestions: researchQuestionsText,
           hypotheses: hypothesesText,
           materialsMethods: materialsMethodsText,
           edaNarrative: edaNarrativeText,
@@ -1021,9 +1154,12 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
         abstract: abstractText,
         keywords,
         introduction: introText,
+        problemStatement: problemStatementText,
+        researchAim: researchAimText,
         literatureReview: litReviewText,
         researchGap: researchGapText,
         objectives: objectivesText,
+        researchQuestions: researchQuestionsText,
         hypotheses: hypothesesText,
         materialsMethods: materialsMethodsText,
         edaNarrative: edaNarrativeText,
@@ -1166,9 +1302,12 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
       abstractText,
       narratives: {
         introText,
+        problemStatementText,
+        researchAimText,
         litReviewText,
         researchGapText,
         objectivesText,
+        researchQuestionsText,
         hypothesesText,
         materialsMethodsText,
         edaNarrativeText,
@@ -1244,9 +1383,12 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
       keywords,
       narratives: {
         introText,
+        problemStatementText,
+        researchAimText,
         litReviewText,
         researchGapText,
         objectivesText,
+        researchQuestionsText,
         hypothesesText,
         materialsMethodsText,
         edaNarrativeText,
@@ -1647,6 +1789,16 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
                 <span>Run AutoML First</span>
               </Link>
             )}
+            {failedChapters.length > 0 && !generatingChapterKey && (
+              <button
+                type="button"
+                onClick={() => handleLaunchAiReportGeneration('all', failedChapters)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0A0A0A] text-white text-[11px] font-semibold hover:bg-neutral-800"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Retry {failedChapters.length} Failed Chapter(s)</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleLaunchAiReportGeneration('abstract')}
@@ -1679,7 +1831,15 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
             className={`p-2 rounded-xl border text-left ${reportGenJob?.status === 'COMPLETED' ? 'bg-[#FAFAFA] border-[#0A0A0A] text-[#0A0A0A]' : 'bg-[#0A0A0A] text-white border-[#0A0A0A]'}`}
           >
             <div className="font-bold">3. AI Chapters</div>
-            <div className="text-[10px]">{generatingChapterKey ? `${reportGenJob?.progressPct ?? 5}% ${reportGenJob?.status || ''}` : reportGenJob?.status === 'COMPLETED' ? 'AI Synthesized ✓' : 'Generate AI →'}</div>
+            <div className="text-[10px]">
+              {generatingChapterKey
+                ? `${reportGenJob?.progressPct ?? 5}% ${reportGenJob?.status || ''}`
+                : reportGenJob?.status === 'COMPLETED'
+                  ? 'AI Synthesized ✓'
+                  : reportGenJob?.status === 'PARTIAL'
+                    ? `Partial (${failedChapters.length} retry)`
+                    : 'Generate AI →'}
+            </div>
           </button>
           <button
             type="button"
@@ -1802,26 +1962,130 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
           </div>
 
           {primaryDataset && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#FAFAFA] border border-neutral-200 rounded-xl p-4 font-mono text-xs">
-              <div>
-                <span className="text-neutral-500 block text-[10px]">OBSERVATIONS (N):</span>
-                <strong className="text-base text-[#0A0A0A]">{primaryDataset.rowCount}</strong>
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#FAFAFA] border border-neutral-200 rounded-xl p-4 font-mono text-xs">
+                <div>
+                  <span className="text-neutral-500 block text-[10px]">OBSERVATIONS (N):</span>
+                  <strong className="text-base text-[#0A0A0A]">{primaryDataset.rowCount}</strong>
+                </div>
+                <div>
+                  <span className="text-neutral-500 block text-[10px]">VARIABLES (p):</span>
+                  <strong className="text-base text-[#0A0A0A]">{primaryDataset.columnCount}</strong>
+                </div>
+                <div>
+                  <span className="text-neutral-500 block text-[10px]">MATCHED ANALYSES:</span>
+                  <strong className="text-base text-[#0A0A0A]">{datasetScopedAnalyses.length}</strong>
+                </div>
+                <div>
+                  <span className="text-neutral-500 block text-[10px]">MATCHED FIGURES / MODELS:</span>
+                  <strong className="text-base text-[#0A0A0A]">
+                    {datasetScopedFigures.length} figs / {datasetScopedModels.length} ML
+                  </strong>
+                </div>
               </div>
-              <div>
-                <span className="text-neutral-500 block text-[10px]">VARIABLES (p):</span>
-                <strong className="text-base text-[#0A0A0A]">{primaryDataset.columnCount}</strong>
-              </div>
-              <div>
-                <span className="text-neutral-500 block text-[10px]">MATCHED ANALYSES:</span>
-                <strong className="text-base text-[#0A0A0A]">{datasetScopedAnalyses.length}</strong>
-              </div>
-              <div>
-                <span className="text-neutral-500 block text-[10px]">MATCHED FIGURES / MODELS:</span>
-                <strong className="text-base text-[#0A0A0A]">
-                  {datasetScopedFigures.length} figs / {datasetScopedModels.length} ML
-                </strong>
-              </div>
-            </div>
+
+              {datasetUnderstanding && (
+                <div className="bg-[#FAFAFA] border border-[#0A0A0A] rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-2.5">
+                    <div>
+                      <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                        Dataset Understanding Engine &amp; Target Confirmation
+                      </div>
+                      <h3 className="font-bold text-sm text-[#0A0A0A]">
+                        {datasetUnderstanding.domain}
+                        {datasetUnderstanding.domainSubtopic ? ` — ${datasetUnderstanding.domainSubtopic}` : ''}
+                      </h3>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-white border border-neutral-300 text-[10px] font-mono font-semibold text-[#0A0A0A]">
+                      {Math.round((datasetUnderstanding.domainConfidence || 0.5) * 100)}% Domain Confidence
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-neutral-700 leading-relaxed">{datasetUnderstanding.domainSummary}</p>
+
+                  {datasetUnderstanding.needsTargetConfirmation && (
+                    <div className="p-2.5 rounded-xl bg-neutral-100 border border-[#0A0A0A] text-[11px] font-mono text-[#0A0A0A] flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>
+                        Multiple plausible target columns or exploratory structures detected. Please confirm your intended target variable and research topic below before generating AI chapters.
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
+                        Confirmed Target Variable ({Math.round((datasetUnderstanding.targetConfidence || 0) * 100)}% conf.):
+                      </label>
+                      <select
+                        value={confirmedTargetInput}
+                        onChange={(e) => setConfirmedTargetInput(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-white border border-neutral-300 text-xs font-mono font-semibold focus:outline-none focus:border-[#0A0A0A]"
+                      >
+                        <option value="">None / Unsupervised Exploratory</option>
+                        {(datasetUnderstanding.columns || []).map((col: any) => (
+                          <option key={col.name} value={col.name}>
+                            {col.name} ({col.type}, {col.uniqueCount} unique)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
+                        Analytics Task Type:
+                      </label>
+                      <select
+                        value={confirmedTaskInput}
+                        onChange={(e) => setConfirmedTaskInput(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-white border border-neutral-300 text-xs font-mono font-semibold focus:outline-none focus:border-[#0A0A0A]"
+                      >
+                        {(['classification', 'regression', 'clustering', 'time_series', 'descriptive_only'] as const).map((t) => (
+                          <option key={t} value={t}>
+                            {t.replace('_', ' ')}
+                            {(datasetUnderstanding.recommendedTasks || []).includes(t) ? ' (Recommended)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-mono font-semibold text-neutral-600 mb-1">
+                        Confirmed Research Title / Topic:
+                      </label>
+                      <input
+                        value={confirmedTopicInput}
+                        onChange={(e) => setConfirmedTopicInput(e.target.value)}
+                        placeholder={datasetUnderstanding.suggestedStudyTitle}
+                        className="w-full px-3 py-2 rounded-lg bg-white border border-neutral-300 text-xs focus:outline-none focus:border-[#0A0A0A]"
+                      />
+                    </div>
+                  </div>
+
+                  {Array.isArray(datasetUnderstanding.suitabilityWarnings) && datasetUnderstanding.suitabilityWarnings.length > 0 && (
+                    <div className="text-[11px] font-mono text-neutral-700 space-y-0.5">
+                      {datasetUnderstanding.suitabilityWarnings.map((w: string, idx: number) => (
+                        <div key={idx}>• {w}</div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-[10px] font-mono text-neutral-500">
+                      Search Focus: {(datasetUnderstanding.literatureSearchTerms || []).slice(0, 3).join(' • ')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleConfirmDatasetUnderstanding}
+                      disabled={savingUnderstanding}
+                      className="px-4 py-2 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold hover:bg-neutral-800 disabled:opacity-50"
+                    >
+                      {savingUnderstanding ? 'Saving Profile...' : 'Confirm Target & Research Topic ✓'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
           <div className="flex justify-end">
@@ -2002,6 +2266,12 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
               setAbstractText,
               introText,
               setIntroText,
+              problemStatementText,
+              setProblemStatementText,
+              researchAimText,
+              setResearchAimText,
+              researchQuestionsText,
+              setResearchQuestionsText,
               litReviewText,
               setLitReviewText,
               researchGapText,
@@ -2588,33 +2858,67 @@ export default function ReportStudioView({ projectId }: { projectId: string }) {
           </div>
         )}
 
-        {/* CHAPTER 1: INTRODUCTION */}
+        {/* CHAPTER 1: INTRODUCTION, PROBLEM STATEMENT & HYPOTHESES */}
         {enabledSections['introduction'] !== false && (
           <div className="report-card space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0A0A0A] pb-1">
               <h2 className="font-sans font-black text-base uppercase">
-                Chapter 1: Introduction{contentOptions.includeObjectivesAndHypotheses ? ', Objectives & Research Hypotheses' : ''}
+                Chapter 1: Introduction{contentOptions.includeObjectivesAndHypotheses ? ', Problem Statement & Hypotheses' : ''}
               </h2>
-              <button
-                type="button"
-                onClick={() => handleLaunchAiReportGeneration('introduction')}
-                disabled={Boolean(generatingChapterKey)}
-                className="no-print inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono text-[#0A0A0A] disabled:opacity-50"
-              >
-                <RefreshCw className={`w-2.5 h-2.5 ${generatingChapterKey === 'introduction' ? 'animate-spin' : ''}`} />
-                <span>{generatingChapterKey === 'introduction' ? 'Regenerating...' : 'Regenerate Ch. 1'}</span>
-              </button>
+              <div className="no-print flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleLaunchAiReportGeneration('introduction')}
+                  disabled={Boolean(generatingChapterKey)}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono text-[#0A0A0A] disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-2.5 h-2.5 ${generatingChapterKey === 'introduction' ? 'animate-spin' : ''}`} />
+                  <span>{generatingChapterKey === 'introduction' ? 'Regenerating...' : 'Regenerate Ch. 1 Intro'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleLaunchAiReportGeneration('problemStatement')}
+                  disabled={Boolean(generatingChapterKey)}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-neutral-300 hover:border-[#0A0A0A] text-[10px] font-mono text-[#0A0A0A] disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-2.5 h-2.5 ${generatingChapterKey === 'problemStatement' ? 'animate-spin' : ''}`} />
+                  <span>{generatingChapterKey === 'problemStatement' ? 'Updating...' : 'Regenerate Problem & Aim'}</span>
+                </button>
+              </div>
             </div>
             <p className="text-xs leading-relaxed whitespace-pre-line text-justify">{introText}</p>
+            {problemStatementText && (
+              <div className="p-3 bg-[#FAFAFA] border border-neutral-200 rounded-lg text-xs space-y-1">
+                <strong className="block font-mono uppercase text-[10px]">1.2 Problem Statement</strong>
+                <div className="whitespace-pre-line leading-relaxed text-justify">{problemStatementText}</div>
+              </div>
+            )}
+            {researchGapText && (
+              <div className="p-3 bg-[#FAFAFA] border border-neutral-200 rounded-lg text-xs space-y-1">
+                <strong className="block font-mono uppercase text-[10px]">1.3 Research Gap</strong>
+                <div className="whitespace-pre-line leading-relaxed text-justify">{researchGapText}</div>
+              </div>
+            )}
             {contentOptions.includeObjectivesAndHypotheses && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                <div className="p-3 bg-[#FAFAFA] border border-neutral-200 rounded-lg">
-                  <strong className="block font-mono uppercase text-[10px] mb-1">Research Objectives</strong>
-                  <div className="whitespace-pre-line">{objectivesText}</div>
-                </div>
-                <div className="p-3 bg-[#FAFAFA] border border-neutral-200 rounded-lg">
-                  <strong className="block font-mono uppercase text-[10px] mb-1">Hypotheses (H₀, H₁)</strong>
-                  <div className="whitespace-pre-line">{hypothesesText}</div>
+              <div className="space-y-3 text-xs">
+                {researchAimText && (
+                  <div className="p-3 bg-[#FAFAFA] border border-neutral-200 rounded-lg">
+                    <strong className="block font-mono uppercase text-[10px] mb-1">1.4 Research Aim</strong>
+                    <div className="whitespace-pre-line">{researchAimText}</div>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="p-3 bg-[#FAFAFA] border border-neutral-200 rounded-lg">
+                    <strong className="block font-mono uppercase text-[10px] mb-1">Research Objectives</strong>
+                    <div className="whitespace-pre-line">{objectivesText}</div>
+                  </div>
+                  <div className="p-3 bg-[#FAFAFA] border border-neutral-200 rounded-lg">
+                    <strong className="block font-mono uppercase text-[10px] mb-1">
+                      {researchQuestionsText ? 'Research Questions & Hypotheses (H₀, H₁)' : 'Hypotheses (H₀, H₁)'}
+                    </strong>
+                    {researchQuestionsText && <div className="whitespace-pre-line mb-2">{researchQuestionsText}</div>}
+                    <div className="whitespace-pre-line">{hypothesesText}</div>
+                  </div>
                 </div>
               </div>
             )}

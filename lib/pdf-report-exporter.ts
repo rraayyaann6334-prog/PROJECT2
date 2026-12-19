@@ -94,9 +94,12 @@ export interface PdfExportPayload {
   abstract: string;
   narratives: {
     introduction: string;
+    problemStatement?: string;
+    researchAim?: string;
     literatureReview: string;
     researchGap: string;
     objectives: string;
+    researchQuestions?: string;
     hypotheses: string;
     materialsMethods: string;
     edaNarrative?: string;
@@ -502,15 +505,26 @@ export async function exportPublicationPdf(payload: PdfExportPayload) {
 
   // ==================== CHAPTER 1: INTRODUCTION ====================
   if (show('introduction')) {
-    drawHeading('Chapter 1: Introduction, Objectives & Hypotheses', 1);
-    drawHeading('1.1 Background & Problem Statement', 2);
+    drawHeading('Chapter 1: Introduction, Problem Statement & Hypotheses', 1);
+    drawHeading('1.1 Background & Domain Significance', 2);
     drawParagraphs(narratives.introduction);
+    if (narratives.problemStatement) {
+      drawHeading('1.2 Problem Statement', 2);
+      drawParagraphs(narratives.problemStatement);
+    }
     if (opts.includeObjectivesAndHypotheses) {
-      drawHeading('1.2 Research Gap & Significance', 2);
-      drawParagraphs(narratives.researchGap);
-      drawHeading('1.3 Research Objectives', 2);
+      if (narratives.researchAim) {
+        drawHeading('1.3 Research Aim & Methodology Gap', 2);
+        drawParagraphs(narratives.researchAim);
+        if (narratives.researchGap) drawParagraphs(narratives.researchGap);
+      } else {
+        drawHeading('1.3 Research Gap & Significance', 2);
+        drawParagraphs(narratives.researchGap);
+      }
+      drawHeading('1.4 Research Objectives', 2);
       drawParagraphs(narratives.objectives);
-      drawHeading('1.4 Research Questions & Hypotheses', 2);
+      drawHeading('1.5 Research Questions & Hypotheses', 2);
+      if (narratives.researchQuestions) drawParagraphs(narratives.researchQuestions);
       drawParagraphs(narratives.hypotheses);
     }
   }

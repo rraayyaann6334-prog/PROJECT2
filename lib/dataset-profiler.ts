@@ -215,7 +215,15 @@ export function profileDataset(
   } else if (financeScore >= 2) {
     domain = 'Financial & Economics';
     domainConfidence = 0.88;
-    domainSummary = 'Financial time-series and econometric panel data.';
+    const isBankMarketing =
+      colNames.includes('campaign') ||
+      colNames.includes('poutcome') ||
+      colNames.includes('euribor3m') ||
+      colNames.includes('deposit') ||
+      (colNames.includes('duration') && colNames.includes('housing') && colNames.includes('loan'));
+    domainSummary = isBankMarketing
+      ? 'Direct retail bank telemarketing campaign dataset profiling customer demographics, banking/loan status, contact telemetry, and macroeconomic indicators targeting term-deposit subscription.'
+      : 'Financial, real estate, and economic tabular indicators for predictive modeling and quantitative analysis.';
   }
 
   return {

@@ -2,7 +2,12 @@ import OpenAI from 'openai';
 import prisma from '@/lib/db';
 import { getProviderCredentials } from '@/lib/scientific-inference';
 import { pickBestTargetColumn } from '@/lib/target-selector';
-import { profileDataset } from '@/lib/dataset-profiler';
+import { readDatasetFile } from '@/lib/local-storage';
+import {
+  buildDatasetUnderstanding,
+  DatasetUnderstanding,
+  AnalyticsTaskSuitability,
+} from '@/lib/dataset-understanding';
 import {
   retrieveVerifiedLiterature,
   VerifiedLiteraturePaper,
@@ -13,6 +18,7 @@ export type ReportChapterKey =
   | 'keywords'
   | 'abstract'
   | 'introduction'
+  | 'problemStatement'
   | 'literatureReview'
   | 'materialsMethods'
   | 'edaNarrative'
@@ -65,11 +71,16 @@ export const WRITING_MODE_SPECS: Record<AiWritingMode, WritingModeSpec> = {
 };
 
 export interface GeneratedReportBundle {
+  suggestedTitle?: string;
+  researchDomain?: string;
   keywords: string[];
   abstract: string;
   introduction: string;
+  problemStatement: string;
   researchGap: string;
+  researchAim: string;
   objectives: string;
+  researchQuestions: string;
   hypotheses: string;
   literatureReview: string;
   materialsMethods: string;
@@ -83,6 +94,9 @@ export interface GeneratedReportBundle {
   verificationNotice: string;
   verifiedReferences: VerifiedLiteraturePaper[];
   claimValidationWarnings: string[];
+  validationErrors?: string[];
+  chapterStatuses?: Record<string, 'COMPLETED' | 'FAILED'>;
+  failedChapters?: string[];
   chapterProviders?: Record<string, string>;
   aiProviderUsed: string;
   aiModelUsed: string;
@@ -93,8 +107,15 @@ export interface GeneratedReportBundle {
     rowCount: number;
     columnCount: number;
     domain: string;
+    domainSubtopic?: string;
+    suggestedStudyTitle?: string;
     targetVariable: string | null;
+    targetConfidence?: number;
+    needsTargetConfirmation?: boolean;
     taskType: string;
+    primaryTask?: string;
+    recommendedTasks?: string[];
+    suitabilityWarnings?: string[];
     mlModelCount: number;
     figureCount: number;
     analysisCount: number;
@@ -104,6 +125,8 @@ export interface GeneratedReportBundle {
 export interface CollectedReportEvidence {
   projectId: string;
   projectTitle: string;
+  suggestedTitle: string;
+  isGenericProjectTitle: boolean;
   projectDescription: string;
   fieldOfStudy: string;
   targetJournal: string;
@@ -114,9 +137,19 @@ export interface CollectedReportEvidence {
   rowCount: number;
   columnCount: number;
   domain: string;
+  domainSubtopic: string;
   domainSummary: string;
+  suggestedProblemFocus: string;
   targetVariable: string | null;
+  targetConfidence: number;
+  needsTargetConfirmation: boolean;
   taskType: 'classification' | 'regression' | 'exploratory';
+  primaryTask: AnalyticsTaskSuitability;
+  recommendedTasks: AnalyticsTaskSuitability[];
+  suitableForMl: boolean;
+  suitabilityWarnings: string[];
+  understanding: DatasetUnderstanding | null;
+  aiAssistantNotes: string[];
   targetDistribution: { value: string; count: number; pct: number }[];
   isImbalanced: boolean;
   imbalanceRatio: number | null;
@@ -208,9 +241,18 @@ function dedupeFiguresBySignature(figures: any[]) {
   return out;
 }
 
+function isGenericOrUntitledProject(title: string | null | undefined): boolean {
+  const clean = String(title || '').trim();
+  if (!clean || clean.length < 4) return true;
+  return /^(untitled|new\s+(research|project|study)|test(\s+project)?|project\s*\d*|sample(\s+project)?|demo|experiment\s*\d*)$/i.test(
+    clean
+  );
+}
+
 export async function collectReportEvidence(
   projectId: string,
-  targetDatasetId?: string | null
+  targetDatasetId?: string | null,
+  overrides?: { targetVariable?: string | null; researchTopic?: string | null }
 ): Promise<CollectedReportEvidence> {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -223,6 +265,12 @@ export async function collectReportEvidence(
         orderBy: [{ isRecommended: 'desc' }, { validationScore: 'desc' }, { createdAt: 'desc' }],
       },
       autoMlJobs: { orderBy: { createdAt: 'desc' }, take: 8 },
+      documents: { orderBy: { createdAt: 'desc' }, take: 4 },
+      conversations: {
+        orderBy: { updatedAt: 'desc' },
+        take: 3,
+        include: { messages: { orderBy: { createdAt: 'desc' }, take: 4 } },
+      },
     },
   });
 
@@ -238,7 +286,7 @@ export async function collectReportEvidence(
   const colsMeta = safeParseJson<any[]>(activeDs?.columnsMetadata, []);
   const quality = safeParseJson<Record<string, any>>(activeDs?.dataQualityReport, {});
   const cleaningSteps = safeParseJson<any[]>(activeDs?.cleaningSteps, []);
-  const dsProfile = activeDs ? profileDataset(colsMeta, [], activeDs.rowCount || 0) : null;
+  const storedUnd = activeDs ? safeParseJson<Partial<DatasetUnderstanding> | null>(activeDs.understandingJson, null) : null;
 
   const scopedAnalysesRaw = project.analyses.filter((a) => !dsId || a.datasetId === dsId);
   const scopedModelsRaw = project.mlModels.filter((m) => !dsId || m.datasetId === dsId);
@@ -269,7 +317,7 @@ export async function collectReportEvidence(
     const hp = safeParseJson<Record<string, any>>(art.hyperparametersJson, {});
     const fi = safeParseJson<any[]>(art.featureImportanceJson, []);
     const lims = safeParseJson<string[]>(art.limitationsJson, []);
-    const targetCol = String(metrics.targetColumn || latestAutoJob?.targetColumn || dsProfile?.targetCol || '');
+    const targetCol = String(metrics.targetColumn || latestAutoJob?.targetColumn || storedUnd?.targetVariable || '');
     const key = `${art.algorithm.toLowerCase()}::${targetCol.toLowerCase()}`;
     seenAlgoTarget.add(key);
 
@@ -278,7 +326,7 @@ export async function collectReportEvidence(
       name: art.name,
       algorithm: art.algorithm,
       taskType: art.taskType,
-      targetColumn: targetCol,
+      targetColumn: String(metrics.targetColumn || latestAutoJob?.targetColumn || storedUnd?.targetVariable || ''),
       features: Array.isArray(pre.inputColumns) ? pre.inputColumns : [],
       primaryMetric: art.primaryMetric,
       validationScore: art.validationScore,
@@ -296,7 +344,7 @@ export async function collectReportEvidence(
 
   for (const m of scopedModelsRaw) {
     const metrics = safeParseJson<Record<string, any>>(m.metrics, {});
-    const targetCol = String(m.targetColumn || metrics.targetColumn || dsProfile?.targetCol || '');
+    const targetCol = String(m.targetColumn || metrics.targetColumn || storedUnd?.targetVariable || '');
     const key = `${m.algorithm.toLowerCase()}::${targetCol.toLowerCase()}`;
     if (seenAlgoTarget.has(key)) continue;
     seenAlgoTarget.add(key);
@@ -335,13 +383,66 @@ export async function collectReportEvidence(
   });
   const bestModel = mergedModels[0] || null;
 
+  const preferredTgt =
+    overrides?.targetVariable ??
+    storedUnd?.userConfirmedTarget ??
+    bestModel?.targetColumn ??
+    latestAutoJob?.targetColumn ??
+    null;
+
+  let understanding: DatasetUnderstanding | null = null;
+  if (activeDs) {
+    const needsFreshUnd =
+      !storedUnd ||
+      storedUnd.version !== '2.0.0' ||
+      Boolean(overrides?.targetVariable && overrides.targetVariable !== storedUnd.targetVariable) ||
+      Boolean(overrides?.researchTopic && overrides.researchTopic !== storedUnd.userConfirmedTopic) ||
+      (!storedUnd.userConfirmedTarget && Boolean(preferredTgt) && preferredTgt !== storedUnd.targetVariable);
+
+    if (!needsFreshUnd && storedUnd && storedUnd.datasetId) {
+      understanding = storedUnd as DatasetUnderstanding;
+    } else {
+      const sampleRows =
+        storedUnd?.numericCorrelations && storedUnd.numericCorrelations.length > 0
+          ? []
+          : readDatasetFile(activeDs.id, 1500, 100000);
+      understanding = buildDatasetUnderstanding({
+        datasetId: activeDs.id,
+        projectId,
+        datasetName: activeDs.name,
+        originalFilename: activeDs.originalFilename,
+        fileType: activeDs.fileType,
+        rowCount: activeDs.rowCount || 0,
+        columnCount: activeDs.columnCount || colsMeta.length,
+        fileSizeBytes: activeDs.fileSizeBytes || 0,
+        columns: colsMeta,
+        qualityReport: quality,
+        rowsSample: sampleRows,
+        projectTitle: project.title,
+        fieldOfStudy: project.fieldOfStudy,
+        userConfirmedTarget: preferredTgt || undefined,
+        userConfirmedTopic: overrides?.researchTopic ?? undefined,
+        existingUnderstanding: storedUnd,
+      });
+      await prisma.dataset
+        .update({
+          where: { id: activeDs.id },
+          data: { understandingJson: JSON.stringify(understanding) },
+        })
+        .catch(() => {});
+    }
+  }
+
   const pickedTarget = pickBestTargetColumn(colsMeta, {
-    preferredTarget: bestModel?.targetColumn || latestAutoJob?.targetColumn || null,
+    preferredTarget: understanding?.targetVariable || preferredTgt,
     allowedTypes: ['binary', 'categorical', 'numerical'],
   });
   const targetColMeta =
-    (bestModel?.targetColumn ? colsMeta.find((c) => c.name === bestModel.targetColumn) : null) || pickedTarget || null;
-  const targetVariable = bestModel?.targetColumn || targetColMeta?.name || dsProfile?.targetCol || null;
+    (understanding?.targetVariable ? colsMeta.find((c) => c.name === understanding!.targetVariable) : null) ||
+    (bestModel?.targetColumn ? colsMeta.find((c) => c.name === bestModel.targetColumn) : null) ||
+    pickedTarget ||
+    null;
+  const targetVariable = understanding?.targetVariable || bestModel?.targetColumn || targetColMeta?.name || null;
 
   const targetDistribution: { value: string; count: number; pct: number }[] = [];
   const totalRows = activeDs?.rowCount || 0;
@@ -455,16 +556,48 @@ export async function collectReportEvidence(
       : []),
   ];
 
-  const topCorrelations = Array.isArray(latestJobProfile?.topCorrelations)
-    ? latestJobProfile.topCorrelations.slice(0, 6)
-    : [];
+  const topCorrelations =
+    understanding?.numericCorrelations && understanding.numericCorrelations.length > 0
+      ? understanding.numericCorrelations.slice(0, 6)
+      : Array.isArray(latestJobProfile?.topCorrelations)
+        ? latestJobProfile.topCorrelations.slice(0, 6)
+        : [];
 
+  const isGenericTitle = isGenericOrUntitledProject(project.title);
+  const resolvedSuggestedTitle =
+    understanding?.userConfirmedTopic ||
+    (isGenericTitle
+      ? understanding?.suggestedStudyTitle || project.title
+      : understanding?.suggestedStudyTitle && understanding.domainConfidence >= 0.85
+        ? understanding.suggestedStudyTitle
+        : project.title);
+  const effectiveStudyTitle =
+    understanding?.userConfirmedTopic || (isGenericTitle ? resolvedSuggestedTitle : project.title);
+
+  const aiAssistantNotes: string[] = [];
+  for (const doc of (project.documents || []).slice(0, 3)) {
+    if (doc.summary) {
+      aiAssistantNotes.push(`Document "${doc.filename}": ${doc.summary.slice(0, 180)}`);
+    }
+  }
+  for (const conv of (project.conversations || []).slice(0, 2)) {
+    if (!conv.datasetId || conv.datasetId === dsId) {
+      const assistantMsg = (conv.messages || []).find((m) => m.role === 'assistant' && m.content);
+      if (assistantMsg) {
+        aiAssistantNotes.push(`AI Thread "${conv.title}": ${assistantMsg.content.slice(0, 180)}`);
+      }
+    }
+  }
+
+  const effectiveDomain = understanding?.domain || project.fieldOfStudy || 'Applied Quantitative Research';
   const literature = await retrieveVerifiedLiterature({
-    domain: dsProfile?.domain || project.fieldOfStudy || 'Data Science',
-    projectTitle: project.title,
+    domain: effectiveDomain,
+    projectTitle: effectiveStudyTitle,
     datasetName: activeDs?.name || '',
     targetVariable,
     taskType: inferredTaskType,
+    searchTerms: understanding?.literatureSearchTerms || [],
+    columnNames: colsMeta.map((c) => c.name),
     algorithmsUsed: mergedModels.map((m) => m.algorithm),
     analysesUsed: analyses.map((a) => a.analysisType),
     isImbalancedClassification: inferredTaskType === 'classification' && isImbalanced,
@@ -472,9 +605,14 @@ export async function collectReportEvidence(
 
   return {
     projectId,
-    projectTitle: project.title,
-    projectDescription: project.description || '',
-    fieldOfStudy: project.fieldOfStudy || dsProfile?.domain || 'Scientific Research',
+    projectTitle: effectiveStudyTitle,
+    suggestedTitle: resolvedSuggestedTitle,
+    isGenericProjectTitle: isGenericTitle,
+    projectDescription: project.description || understanding?.suggestedProblemFocus || '',
+    fieldOfStudy:
+      project.fieldOfStudy && !/general\s+science/i.test(project.fieldOfStudy)
+        ? project.fieldOfStudy
+        : effectiveDomain,
     targetJournal: project.targetJournal || 'Nature',
     datasetId: dsId,
     datasetName: activeDs?.name || 'No active dataset',
@@ -482,10 +620,20 @@ export async function collectReportEvidence(
     fileType: activeDs?.fileType || 'csv',
     rowCount: totalRows,
     columnCount: activeDs?.columnCount || colsMeta.length,
-    domain: dsProfile?.domain || project.fieldOfStudy || 'General Scientific Research',
-    domainSummary: dsProfile?.domainSummary || '',
+    domain: effectiveDomain,
+    domainSubtopic: understanding?.domainSubtopic || '',
+    domainSummary: understanding?.domainSummary || '',
+    suggestedProblemFocus: understanding?.suggestedProblemFocus || '',
     targetVariable,
+    targetConfidence: understanding?.targetConfidence ?? 0.5,
+    needsTargetConfirmation: Boolean(understanding?.needsTargetConfirmation),
     taskType: inferredTaskType,
+    primaryTask: understanding?.primaryTask || (inferredTaskType === 'exploratory' ? 'descriptive_only' : inferredTaskType),
+    recommendedTasks: understanding?.recommendedTasks || [inferredTaskType === 'exploratory' ? 'descriptive_only' : inferredTaskType],
+    suitableForMl: understanding?.suitableForMl ?? (mergedModels.length > 0 || (colsMeta.length >= 3 && totalRows >= 30)),
+    suitabilityWarnings: understanding?.suitabilityWarnings || [],
+    understanding,
+    aiAssistantNotes,
     targetDistribution,
     isImbalanced,
     imbalanceRatio,
@@ -570,7 +718,7 @@ async function completeStructuredPrompt(
           ? isQwen
             ? { reasoning_effort: 'none' }
             : isGptOss
-              ? { reasoning_effort: 'medium' }
+              ? { reasoning_effort: 'low' }
               : {}
           : {};
       const payload: Record<string, any> = {
@@ -857,17 +1005,45 @@ function buildCompactResearchContextMemo(ev: CollectedReportEvidence): string {
     .map((p) => `${p.authors} (${p.year}). "${p.title}". DOI:${p.doi}`)
     .join('\n');
 
+  const targetAssocLine =
+    ev.understanding?.targetAssociations && ev.understanding.targetAssociations.length > 0
+      ? ev.understanding.targetAssociations.slice(0, 5).map((a) => a.summary).join(' | ')
+      : '';
+  const corrLine =
+    ev.topCorrelations && ev.topCorrelations.length > 0
+      ? ev.topCorrelations
+          .slice(0, 4)
+          .map((c: any) =>
+            c.featureA
+              ? `${c.featureA}↔${c.featureB} (r=${c.pearsonR})`
+              : JSON.stringify(c)
+          )
+          .join('; ')
+      : '';
+  const assistantLine =
+    ev.aiAssistantNotes.length > 0
+      ? `AI RESEARCH ASSISTANT CONTEXT: ${ev.aiAssistantNotes.slice(0, 2).join(' | ')}`
+      : '';
+  const warnLine =
+    ev.suitabilityWarnings.length > 0 ? `SUITABILITY NOTES: ${ev.suitabilityWarnings.join(' ')}` : '';
+
   return [
-    `STUDY: title="${ev.projectTitle}" | domain="${ev.domain}" (${ev.fieldOfStudy}) | journal="${ev.targetJournal}" | desc="${(ev.projectDescription || 'N/A').slice(0, 180)}"`,
-    `DATASET: name="${ev.datasetName}" (${ev.fileType}) | N=${ev.rowCount}, P=${ev.columnCount} | quality=${ev.qualityScore}/100 | missing=${ev.missingCellsCount} | dups=${ev.duplicateRowsCount} | outliers=${ev.outliersTotal}`,
-    `TARGET & TASK: target="${ev.targetVariable}" | task=${ev.taskType} | dist=[${tgtDist}] | imbalanced=${ev.isImbalanced} (ratio=${ev.imbalanceRatio ?? 1}:1)`,
+    `STUDY: title="${ev.projectTitle}" | domain="${ev.domain}"${ev.domainSubtopic ? ` — ${ev.domainSubtopic}` : ''} | field="${ev.fieldOfStudy}" | journal="${ev.targetJournal}" | problem_focus="${ev.suggestedProblemFocus || ev.projectDescription || 'N/A'}"`,
+    `DATASET: name="${ev.datasetName}" (${ev.fileType}${ev.understanding?.sourceHint ? `; ${ev.understanding.sourceHint}` : ''}) | N=${ev.rowCount}, P=${ev.columnCount} | quality=${ev.qualityScore}/100 | missing=${ev.missingCellsCount} | dups=${ev.duplicateRowsCount} | outliers=${ev.outliersTotal}${ev.understanding?.dateTimeVariables?.length ? ` | datetime=[${ev.understanding.dateTimeVariables.join(',')}]` : ''}`,
+    `TARGET & TASK: target="${ev.targetVariable || 'UNSPECIFIED (exploratory)'}" (confidence=${Math.round(ev.targetConfidence * 100)}%) | primary_task=${ev.primaryTask} (recommended=[${ev.recommendedTasks.join(',')}]) | dist=[${tgtDist}] | imbalanced=${ev.isImbalanced} (ratio=${ev.imbalanceRatio ?? 1}:1)`,
+    `DOMAIN SUMMARY: ${ev.domainSummary || ev.domain}`,
+    ...(warnLine ? [warnLine] : []),
     `NUMERIC (${ev.numericFeatures.length}): ${numLine || 'None'}`,
     `CATEGORICAL (${ev.categoricalFeatures.length}): ${catLine || 'None'}`,
+    ...(targetAssocLine || corrLine
+      ? [`EMPIRICAL ASSOCIATIONS & CORRELATIONS: ${[targetAssocLine, corrLine].filter(Boolean).join(' || ')}`]
+      : []),
     `PREPROCESSING & SPLIT: cleaned=${ev.datasetCleaningApplied.length > 0}; plan=${ev.preprocessingPlanPerformed ? JSON.stringify(ev.preprocessingPlanPerformed).slice(0, 180) : 'None'}; split=${ev.automlSplitMeta ? JSON.stringify(ev.automlSplitMeta).slice(0, 140) : 'Pending'}`,
     `STATISTICAL ANALYSES (${ev.analyses.length}):\n${statsLine}`,
     `AUTOML RESULTS (${ev.models.length} models):\n${mlLine}`,
+    ...(assistantLine ? [assistantLine] : []),
     `FIGURES (${ev.figureCount}) & TABLES: Figs=[${figLine}] | Tables=[${ev.tablesInventory.slice(0, 6).join('; ')}]`,
-    `VERIFIED EXTERNAL LITERATURE:\n${litExternal}`,
+    `VERIFIED EXTERNAL LITERATURE (query="${ev.literature.queryUsed}"):\n${litExternal}`,
     `EXECUTED METHODOLOGICAL CITATIONS:\n${litMethods || 'None'}`,
   ].join('\n');
 }
@@ -1014,18 +1190,29 @@ function buildDeterministicSection(
     }
     case 'introduction':
       return {
+        suggestedTitle: ev.suggestedTitle || ev.projectTitle,
         introduction:
-          `Predictive modeling and quantitative discovery within ${ev.domain} rely on structured empirical records that accurately capture relationships between explanatory indicators and real-world outcomes. The dataset analyzed in "${ev.projectTitle}" originates from "${ds}" and records ${n} observations spanning ${p} attributes. Within this empirical frame, "${tgt}" serves as the focal outcome (${distDesc}), providing a concrete basis for modeling behavioral, clinical, or operational variation.\n\n` +
-          `${ev.isImbalanced && ev.imbalanceRatio ? `An essential methodological consideration in this dataset is class imbalance (${ev.imbalanceRatio}:1), where evaluating aggregate classification accuracy alone can obscure minority-class recall and precision tradeoffs.` : `Examining both marginal predictor distributions and joint predictive relationships across mixed numeric and categorical measurements enables deeper insight than isolated descriptive summaries.`}`,
+          `Empirical research within ${ev.domain} (${ev.domainSubtopic || 'applied predictive modeling'}) depends on structured observations capturing explanatory determinants of real-world outcomes. The dataset analyzed in "${ev.suggestedTitle || ev.projectTitle}" originates from "${ds}" and records ${n} observations spanning ${p} attributes, with "${tgt}" serving as the primary outcome (${distDesc}).\n\n` +
+          `${ev.isImbalanced && ev.imbalanceRatio ? `An essential methodological challenge in this cohort is pronounced class imbalance (${ev.imbalanceRatio}:1), where aggregate accuracy alone conceals minority-class sensitivity and precision trade-offs.` : `Jointly examining predictor distributions and multivariate interactions provides deeper empirical insight than univariate summaries alone.`}`,
         researchGap:
-          `Many applied tabular studies fail to isolate preprocessing transformations within training partitions or rely solely on accuracy metrics without examining per-class discrimination, probability calibration, and verified domain context. Connecting rigorous exploratory diagnostics directly with leak-free validation addresses this empirical gap.`,
+          `Existing applied tabular analyses in ${ev.domain} frequently overlook training-fold isolation during preprocessing or emphasize headline accuracy over balanced discrimination, calibration, and verified domain citations.`,
+      };
+    case 'problemStatement':
+      return {
+        problemStatement:
+          `${ev.suggestedProblemFocus || `Identifying reliable predictors and behavioral mechanisms governing "${tgt}" across "${ds}".`} Understanding why individual variables shift "${tgt}" requires validated statistical evaluation and leakage-free machine learning benchmarks across N=${n} observations and P=${p} attributes.`,
+        researchAim:
+          `To empirically analyze "${ds}" (N=${n}, P=${p}) within ${ev.domain} and evaluate explainable statistical and predictive models targeting "${tgt}".`,
         objectives:
           `1. Audit data quality, missingness (${ev.missingCellsCount} cells), duplicates (${ev.duplicateRowsCount}), and predictor distributions across "${ds}".\n` +
           `2. Quantify empirical associations between leading attributes (${ev.numericFeatures.slice(0, 5).map((f) => f.name).join(', ') || 'observed indicators'}) and "${tgt}".\n` +
-          `3. Evaluate comparative ${ev.taskType} algorithms under leakage-free cross-validation and untouched holdout testing.`,
+          `3. Evaluate comparative ${ev.taskType} algorithms targeting "${tgt}" under leakage-free cross-validation and untouched holdout testing.`,
+        researchQuestions:
+          `RQ1: How do demographic, operational, and quantitative attributes in "${ds}" distribute across values of "${tgt}"?\n` +
+          `RQ2: Which predictors demonstrate the strongest measurable association and out-of-sample predictive importance for "${tgt}"?`,
         hypotheses:
-          `H0 (Null Hypothesis): Observed explanatory attributes exhibit no statistically significant discriminative or predictive relationship with "${tgt}".\n` +
-          `H1 (Alternative Hypothesis): Multi-attribute modeling captures systematic signal that reliably separates or predicts "${tgt}" on unseen holdout records.`,
+          `H0 (Null Hypothesis): Explanatory attributes in "${ds}" exhibit no statistically significant discriminative or predictive relationship with "${tgt}".\n` +
+          `H1 (Alternative Hypothesis): Multi-attribute modeling captures systematic empirical signal that reliably distinguishes or predicts "${tgt}" beyond baseline chance.`,
       };
     case 'literatureReview': {
       const ext = ev.literature.externalPapers;
@@ -1061,7 +1248,7 @@ function buildDeterministicSection(
       );
     case 'mlNarrative':
       if (!best) {
-        return `Machine learning training has not yet been executed on "${ds}". Run AutoML Studio targeting "${tgt}" to generate genuine cross-validation benchmarks, untouched holdout confusion matrices, ROC/PR curves, and feature-importance attributions.`;
+        return `No completed machine learning experiments are available for this dataset. Run AutoML Studio before generating the machine learning results chapter. Target variable "${tgt}" (${ev.primaryTask}) awaits trained model execution and untouched holdout evaluation on "${ds}".`;
       }
       return (
         `Multi-model benchmarking targeting "${best.targetColumn || tgt}" evaluated ${ev.models.length} trained algorithms under fixed-seed validation. Leading candidate ${best.name} achieved validation ${best.primaryMetric}=${formatNumScore(best.validationScore)} and untouched holdout accuracy=${formatPctScore(best.metrics.accuracy)}, precision=${formatNumScore(best.metrics.precision)}, recall=${formatNumScore(best.metrics.recall)}, F1=${formatNumScore(best.metrics.f1Score)}, ROC-AUC=${formatNumScore(best.metrics.rocAuc)}, and PR-AUC=${formatNumScore(best.metrics.prAuc)}.\n\n` +
@@ -1098,6 +1285,118 @@ interface ConceptualSpine {
   coreThesis: string;
   objectivesText: string;
   hypothesesText: string;
+  problemStatementText?: string;
+}
+
+/**
+ * Strictly validates generated AI prose against active dataset domain signatures,
+ * foreign-domain leak keywords, target-variable identity, and zero-model integrity.
+ */
+function validateChapterAgainstEvidence(
+  chapter: Exclude<ReportChapterKey, 'all'>,
+  rawOrObj: any,
+  ev: CollectedReportEvidence
+): { valid: boolean; issues: string[] } {
+  const flatText =
+    typeof rawOrObj === 'string'
+      ? rawOrObj
+      : Array.isArray(rawOrObj)
+        ? rawOrObj.join(' ')
+        : typeof rawOrObj === 'object' && rawOrObj
+          ? Object.values(rawOrObj)
+              .map((v) => (Array.isArray(v) ? v.join(' ') : String(v || '')))
+              .join('\n')
+          : '';
+  const lower = flatText.toLowerCase();
+  const issues: string[] = [];
+
+  const countWords = (s: any) => String(s || '').trim().split(/\s+/).filter(Boolean).length;
+
+  if (!flatText || flatText.trim().length < 20) {
+    issues.push(`Chapter "${chapter}" produced insufficient content.`);
+    return { valid: false, issues };
+  }
+
+  // 0. Per-subsection substantive depth check so delimiter mixups never leave 3-word stubs
+  if (chapter === 'introduction') {
+    const iw = countWords(rawOrObj?.introduction);
+    const gw = countWords(rawOrObj?.researchGap);
+    if (iw < 70) {
+      issues.push(`Introduction body is too short (${iw} words; write 3–5 full paragraphs between ===INTRODUCTION=== and ===RESEARCH_GAP===).`);
+    }
+    if (gw < 20) {
+      issues.push(`Research gap subsection is too short (${gw} words; write 1–2 substantive paragraphs after ===RESEARCH_GAP===).`);
+    }
+  } else if (chapter === 'problemStatement') {
+    const pw = countWords(rawOrObj?.problemStatement);
+    const ow = countWords(rawOrObj?.objectives);
+    const rqw = countWords(rawOrObj?.researchQuestions);
+    const hw = countWords(rawOrObj?.hypotheses);
+    if (pw < 45) issues.push(`Problem statement too short (${pw} words; write >= 2 full paragraphs between ===PROBLEM_STATEMENT=== and ===RESEARCH_AIM===).`);
+    if (ow < 15) issues.push(`Objectives too brief (${ow} words).`);
+    if (rqw < 12) issues.push(`Research questions too brief (${rqw} words).`);
+    if (hw < 12) issues.push(`Hypotheses too brief (${hw} words).`);
+  } else if (chapter === 'discussion') {
+    const dw = countWords(rawOrObj?.discussion);
+    const lw = countWords(rawOrObj?.limitations);
+    if (dw < 80) issues.push(`Discussion prose too short (${dw} words before ===LIMITATIONS===).`);
+    if (lw < 25) issues.push(`Limitations prose too short (${lw} words after ===LIMITATIONS===).`);
+  } else if (chapter !== 'keywords') {
+    const w = countWords(flatText);
+    const minW = chapter === 'mlNarrative' && ev.models.length === 0 ? 25 : 65;
+    if (w < minW) {
+      issues.push(`Chapter "${chapter}" too brief (${w} words; minimum ${minW} words expected).`);
+    }
+  }
+
+  // 1. Reject SaaS / platform marketing self-description (Section 3 Intro rule)
+  if (/\bresearchmate\b[^.]{0,80}\b(platform|software|tool|website|application)\b/i.test(flatText)) {
+    issues.push('Detected generic software platform description instead of research domain analysis.');
+  }
+
+  // 2. Reject foreign-domain contamination (e.g., breast cancer / earthquake terms on bank marketing)
+  const foreignTerms = ev.understanding?.foreignDomainTerms || [];
+  for (const term of foreignTerms) {
+    if (term && lower.includes(term.toLowerCase())) {
+      issues.push(`Foreign domain leak detected ("${term}" unrelated to ${ev.domain}).`);
+    }
+  }
+
+  // 3. Reject mistaken target claims (e.g., claiming poutcome is target when target is y)
+  if (ev.targetVariable && ev.targetVariable.toLowerCase() === 'y') {
+    if (/\b(?:target\s+variable|dependent\s+variable|outcome\s+column)\s+(?:is\s+|of\s+|called\s+)?["'`]?poutcome["'`]?/i.test(flatText)) {
+      issues.push('Incorrectly identified "poutcome" as the prediction target instead of "y".');
+    }
+  }
+
+  // 4. Reject fabricated predictive scores when 0 trained ML models exist
+  if (
+    ev.models.length === 0 &&
+    /\b(?:achieved\s+(?:an?\s+)?accuracy|roc[-\s]?auc\s+of\s+0\.\d|f1[-\s]?score\s+of\s+0\.\d|accuracy\s+reached\s+\d+)/i.test(flatText)
+  ) {
+    issues.push('Reported predictive model accuracy scores despite 0 trained ML models.');
+  }
+
+  // 5. Require domain grounding for high-confidence domain-matched datasets
+  if (
+    chapter !== 'keywords' &&
+    ev.understanding &&
+    ev.understanding.domainConfidence >= 0.8
+  ) {
+    const anchors = [
+      ...ev.understanding.literatureSearchTerms.flatMap((t) => t.toLowerCase().split(/\s+/).filter((w) => w.length >= 4)),
+      ...ev.domain.toLowerCase().split(/\s+/).filter((w) => w.length >= 4),
+      ev.datasetName.toLowerCase().replace(/[_\-.]+/g, ' '),
+      ...(ev.targetVariable && ev.targetVariable.length >= 2 ? [ev.targetVariable.toLowerCase()] : []),
+    ];
+    const uniqueAnchors = [...new Set(anchors)].filter((w) => w.length >= 4 && !['with', 'from', 'that', 'data', 'model'].includes(w));
+    const hits = uniqueAnchors.filter((w) => lower.includes(w)).length;
+    if (uniqueAnchors.length > 0 && hits === 0) {
+      issues.push(`Text lacks domain/dataset grounding (${ev.domain}).`);
+    }
+  }
+
+  return { valid: issues.length === 0, issues };
 }
 
 async function generateSingleSectionViaAi(
@@ -1106,12 +1405,14 @@ async function generateSingleSectionViaAi(
   mode: AiWritingMode,
   spine?: ConceptualSpine | null,
   customInstructions?: string
-): Promise<{ value: any; warnings: string[]; provider: string; model: string }> {
+): Promise<{ value: any; warnings: string[]; provider: string; model: string; failed?: boolean; failureReason?: string }> {
   const memo = buildCompactResearchContextMemo(ev);
   const spec = WRITING_MODE_SPECS[mode];
   const systemPrompt = buildHumanizedSystemPrompt(mode, ev.targetJournal);
   const spineContext = spine
-    ? `\nESTABLISHED CHAPTER 1 RESEARCH ANCHORS (stay strictly consistent with these without copying verbatim):\n- Objectives:\n${spine.objectivesText}\n- Hypotheses:\n${spine.hypothesesText}\n`
+    ? `\nESTABLISHED CHAPTER 1 RESEARCH ANCHORS (stay strictly consistent without verbatim repetition):\n` +
+      `${spine.problemStatementText ? `- Problem Statement: ${spine.problemStatementText.slice(0, 320)}\n` : ''}` +
+      `- Objectives:\n${spine.objectivesText}\n- Hypotheses:\n${spine.hypothesesText}\n`
     : '';
   const extra = customInstructions ? `\nAuthor's specific guidance: ${customInstructions}` : '';
 
@@ -1122,73 +1423,81 @@ async function generateSingleSectionViaAi(
       `Generate 5 to 8 precise scientific keywords matching this study's domain ("${ev.domain}"), dataset ("${ev.datasetName}"), target "${ev.targetVariable}", and methodology. Return ONLY a clean JSON array of strings.${contextBlock}`,
 
     introduction:
-      `Write Chapter 1 — Introduction in polished, natural academic prose (NO JSON, NO markdown headings, NO bullet lists in prose). Place these exact delimiter lines between parts:\n` +
-      `Part 1 BEFORE ===RESEARCH_GAP=== (${spec.chapterWordRange}): Develop a fluent multi-paragraph scholarly narrative establishing domain background in "${ev.domain}", practical stakes around "${ev.targetVariable}", analytical motivation (why mixed features and ${ev.isImbalanced ? `${ev.imbalanceRatio}:1 class imbalance` : 'empirical predictor patterns'} demand rigorous modeling), study significance, and scope using "${ev.datasetName}" (N=${ev.rowCount}, P=${ev.columnCount}).\n` +
+      `Write Chapter 1A — Title, Introduction & Research Gap in polished, natural academic prose (NO JSON, NO markdown headings, NO bullet lists in prose, NEVER mention ResearchMate software). Begin IMMEDIATELY with the ===INTRODUCTION=== delimiter line and write all sections in this exact order:\n` +
+      `===INTRODUCTION===\n` +
+      `(${spec.chapterWordRange}): Develop a fluent 3–5 paragraph scholarly narrative establishing domain background in "${ev.domain}" (${ev.domainSubtopic || ''}), why predicting/analyzing "${ev.targetVariable || 'dataset patterns'}" matters practically, the role of statistical analytics and ${ev.suitableForMl !== false ? 'machine learning' : 'exploratory methods'}, study motivation, current challenges, importance of "${ev.datasetName}" (N=${ev.rowCount}, P=${ev.columnCount}), and scientific significance.\n` +
       `===RESEARCH_GAP===\n` +
-      `1–2 analytical paragraphs articulating concrete methodological gaps in applied tabular modeling (data leakage, imbalance metric bias, reproducibility) and how this study resolves them.\n` +
-      `===OBJECTIVES===\n` +
-      `3–5 concise numbered research objectives and linked research questions directly tied to "${ev.datasetName}" predictors and "${ev.targetVariable}".\n` +
-      `===HYPOTHESES===\n` +
-      `Crisp null (H0) and alternative (H1) empirical hypotheses grounded in observed domain variables.\n` +
+      `1–2 analytical paragraphs articulating concrete methodological gaps in ${ev.domain} tabular studies (e.g., data leakage before splitting, imbalance metric bias, reproducibility deficits) and how this study addresses them.\n` +
+      `===TITLE===\n` +
+      `One refined, domain-specific academic manuscript title specifically describing this study on "${ev.datasetName}" and "${ev.targetVariable || ev.primaryTask}".\n` +
       `===KEYWORDS===\n` +
       `Comma-separated list of 5 to 8 concise domain and methodology scientific keywords.${contextBlock}`,
+
+    problemStatement:
+      `Write Chapter 1B — Problem Statement, Research Aim, Objectives, Questions & Hypotheses strictly grounded in "${ev.domain}" and dataset "${ev.datasetName}". Begin IMMEDIATELY with ===PROBLEM_STATEMENT=== and follow these exact delimiter lines:\n` +
+      `===PROBLEM_STATEMENT===\n` +
+      `(2 analytical paragraphs, ~150–230 words): Articulate the exact domain Problem Statement—what real problem is investigated using "${ev.datasetName}", why it matters, what attributes are available, structural limitations (${ev.suitabilityWarnings[0] || 'observational scope'}), why statistical/ML analysis fits, and the expected contribution.\n` +
+      `===RESEARCH_AIM===\n` +
+      `One clear overarching research aim sentence tied strictly to "${ev.domain}" and "${ev.targetVariable || 'observed outcomes'}".\n` +
+      `===OBJECTIVES===\n` +
+      `4 to 6 measurable numbered research objectives directly achievable using "${ev.datasetName}" attributes and implemented methods.\n` +
+      `===RESEARCH_QUESTIONS===\n` +
+      `3 to 5 domain-specific research questions referencing actual variables/mechanisms in "${ev.datasetName}".\n` +
+      `===HYPOTHESES===\n` +
+      `Testable Null (H0) and Alternative (H1) hypotheses grounded in measurable dataset variables (never invent statistical significance).${contextBlock}`,
 
     literatureReview:
       `Write Chapter 2 — Literature Review (${spec.chapterWordRange}) in connected critical academic paragraphs (NO bulleted lists).\n` +
       `REQUIREMENTS:\n` +
-      `- Synthesize prior methodological approaches and empirical modeling paradigms relevant to "${ev.domain}" and "${ev.taskType}".\n` +
-      `- Discuss and compare ONLY verified publications found under VERIFIED EXTERNAL LITERATURE (by author, year, methodology, findings, and limitations) alongside EXECUTED METHODOLOGICAL CITATIONS.\n` +
-      `- Explain common methodological limitations across prior literature (data leakage before fold splitting, class-imbalance accuracy paradox, lack of probability/PR-AUC inspection) and transition cleanly into the research gap your experimental setup resolves.\n` +
-      `- CRITICAL RULE: If VERIFIED EXTERNAL LITERATURE shows NO_EXTERNAL_PAPERS, explicitly inform the reader in scholarly language that live CrossRef/OpenAlex lookup yielded no domain-matched external DOIs in this session so domain comparisons require external source verification—NEVER fabricate citations or DOIs.${contextBlock}`,
+      `- Ground strictly in "${ev.domain}" (${ev.domainSubtopic || ''}): synthesize background of this domain, previous research, statistical methods, machine learning approaches, strengths/weaknesses, limitations, identified gaps, and relevance of this study.\n` +
+      `- Discuss and compare ONLY verified publications listed under VERIFIED EXTERNAL LITERATURE (by author, year, methodology, findings, and limitations) alongside EXECUTED METHODOLOGICAL CITATIONS.\n` +
+      `- CRITICAL RULE: If VERIFIED EXTERNAL LITERATURE shows NO_EXTERNAL_PAPERS, explicitly state that live CrossRef/OpenAlex lookup yielded no verified domain articles in this session so references must be verified/supplied prior to publication—NEVER invent paper titles, authors, years, or DOIs.${contextBlock}`,
 
     materialsMethods:
       `Write Chapter 3 — Research Methodology (${spec.chapterWordRange}) in natural explanatory paragraphs (NO repetitive bullet dumps).\n` +
       `REQUIREMENTS:\n` +
-      `- Articulate why the observational design suits "${ev.datasetName}" and outcome "${ev.targetVariable}" (${ev.taskType}).\n` +
-      `- Explain dataset provenance, sample structure, predictor families (grouping numeric metrics vs categorical attributes meaningfully rather than dumping raw variable lists), missingness (${ev.missingCellsCount}), duplicate handling (${ev.duplicateRowsCount}), and IQR outlier diagnostics (${ev.outliersTotal}).\n` +
-      `- Clearly distinguish COMPLETED procedures from PROPOSED/PENDING steps: describe actual preprocessing executed (${ev.preprocessingPlanPerformed ? 'completed AutoML fold-isolated preprocessing' : 'pending AutoML preprocessing'}), train/test splitting and CV design (${ev.automlSplitMeta ? 'stratified holdout & CV already executed' : 'proposed stratified validation'}), candidate algorithm rationale, and evaluation metric selection (explain WHY ROC-AUC, PR-AUC, F1, precision/recall, or R²/RMSE suit "${ev.targetVariable}"). Mention Table 3.1 naturally.${contextBlock}`,
+      `- Explain research design, dataset provenance ("${ev.datasetName}"${ev.understanding?.sourceHint ? `, ${ev.understanding.sourceHint}` : ''}), sample size (N=${ev.rowCount}, P=${ev.columnCount}), feature groups, and target variable "${ev.targetVariable || 'exploratory structure'}".\n` +
+      `- Strictly distinguish COMPLETED operations from PLANNED/PENDING steps: describe actual cleaning/missingness (${ev.missingCellsCount}), duplicates (${ev.duplicateRowsCount}), outliers (${ev.outliersTotal}), ${ev.analyses.length > 0 ? `${ev.analyses.length} executed statistical test(s)` : 'planned inferential statistical tests'}, and ${ev.models.length > 0 ? `${ev.models.length} trained AutoML model(s) with executed fold-isolated preprocessing & split` : 'planned preprocessing and AutoML training (NOT yet executed)'}. Never claim unexecuted tests or models were run. Reference Table 3.1 naturally.${contextBlock}`,
 
     edaNarrative:
       `Write Chapter 4 — Exploratory Data Analysis & Statistical Findings Narrative (${spec.chapterWordRange}) in cohesive academic prose (NO bullet lists).\n` +
       `REQUIREMENTS:\n` +
       `- Do NOT repeat introductory dataset sizing sentences already established in Chapter 1.\n` +
-      `- Interpret what Tables 4.1 & 4.2 and Figures (${ev.figuresInventory.map((f) => `Fig. ${f.number}: ${f.title}`).join('; ') || 'saved exploratory visualizations'}) actually reveal: examine skewness, heavy tails/outliers, target distribution (${ev.isImbalanced ? `notably the ${ev.imbalanceRatio}:1 imbalance in "${ev.targetVariable}"` : 'outcome balance'}), notable variable scales, and predictor relationships.\n` +
-      `- Based on STATISTICAL ANALYSES (${ev.analyses.length} saved tests), ${ev.analyses.length > 0 ? 'interpret the executed hypothesis tests and correlations (test statistics, p-values, effect sizes, Table 4.3) in substantive domain terms.' : 'state honestly that formal inferential hypothesis tests remain unexecuted beyond distributional EDA profiling.'}${contextBlock}`,
+      `- Interpret actual Tables 4.1 & 4.2, Empirical Associations & Correlations, Figures (${ev.figuresInventory.map((f) => `Fig. ${f.number}: ${f.title}`).join('; ') || 'saved exploratory visualizations'}), missingness, outliers (${ev.outliersTotal}), and target distribution (${ev.isImbalanced ? `${ev.imbalanceRatio}:1 imbalance in "${ev.targetVariable}"` : 'outcome distribution'}).\n` +
+      `- Based on STATISTICAL ANALYSES (${ev.analyses.length} saved tests), ${ev.analyses.length > 0 ? 'interpret executed hypothesis tests (statistics, p-values, effect sizes, Table 4.3) in substantive domain terms.' : 'state honestly that formal hypothesis tests remain unexecuted beyond distributional EDA profiling.'}${contextBlock}`,
 
     mlNarrative:
       `Write Chapter 5 — Machine Learning Results & Holdout Benchmarking Interpretation (${spec.chapterWordRange}) in connected analytical paragraphs.\n` +
       `REQUIREMENTS:\n` +
       `- Do NOT re-introduce raw dataset size boilerplate.\n` +
-      `- ${ev.models.length > 0 ? `Critically analyze the actual trained benchmark in Table 5.1 & Table 5.2 targeting "${ev.targetVariable}": compare top candidate (${ev.bestModel?.name}) against peer estimators across CV validation vs untouched holdout test performance (accuracy, balanced accuracy, precision, recall, F1, ROC-AUC, PR-AUC / R², RMSE, MAE), confusion matrix error balance (false positives vs false negatives per class), and training latency/interpretability trade-offs. Note if top models perform similarly rather than overclaiming universal superiority. Interpret leading holdout predictor importances and what their dominance means scientifically in "${ev.domain}".` : `Honestly state in scholarly academic prose that zero trained ML models are currently attached to "${ev.datasetName}", explain what metrics and diagnostic comparisons (Table 5.1, confusion matrices, ROC/PR curves, feature attributions) await AutoML execution targeting "${ev.targetVariable}", and NEVER invent any scores.`}${contextBlock}`,
+      `- ${ev.models.length > 0 ? `Critically analyze the actual trained benchmark in Table 5.1 & Table 5.2 targeting "${ev.targetVariable}": compare algorithms evaluated, model configurations, CV vs holdout performance (accuracy, balanced accuracy, precision, recall, F1, ROC-AUC, PR-AUC / R², RMSE, MAE), confusion matrix trade-offs, ROC curve signal, leading feature importance in "${ev.domain}", best-performing model rationale, and model limitations. Note if top models perform similarly.` : `You MUST open with the exact sentence: "No completed machine learning experiments are available for this dataset. Run AutoML Studio before generating the machine learning results chapter." Then briefly explain which evaluation diagnostics targeting "${ev.targetVariable || 'target'}" will populate once AutoML completes, without inventing any scores.`}${contextBlock}`,
 
     discussion:
       `Write Chapter 6 — Discussion and Study Limitations in polished, natural academic prose (NO JSON, NO bullet lists, NO markdown headers).\n` +
       `Place the exact marker ===LIMITATIONS=== on its own line between the two parts:\n` +
-      `Part 1 BEFORE ===LIMITATIONS=== (${spec.chapterWordRange}): Connect empirical findings cleanly back to Chapter 1's research objectives, research questions, and hypotheses (H0/H1). Explain key behavioral/predictive mechanisms implied by dominant features, interpret class-imbalance precision/recall trade-offs, compare observed findings strictly against VERIFIED EXTERNAL LITERATURE (or explicitly note where external comparison requires additional verified sources), and articulate practical domain implications.\n` +
+      `Part 1 BEFORE ===LIMITATIONS=== (${spec.chapterWordRange}): Connect statistical & ML findings cleanly back to Chapter 1's problem statement, aim, objectives, research questions, hypotheses (H0/H1), Figures/Tables, and VERIFIED EXTERNAL LITERATURE. Explain why findings matter in "${ev.domain}" without mechanically repeating numbers.\n` +
       `===LIMITATIONS===\n` +
-      `Part 2 AFTER ===LIMITATIONS=== (2 cohesive paragraphs, ~150–210 words): Candidly evaluate internal and external validity threats—cohort scope, observational/temporal leakage risks if any post-hoc or outcome-correlated variable dominates, class-imbalance threshold sensitivity, and verification status of external literature.${contextBlock}`,
+      `Part 2 AFTER ===LIMITATIONS=== (2 cohesive paragraphs, ~150–210 words): Candidly evaluate internal/external validity threats, class-imbalance threshold sensitivity, temporal/leakage caveats, and external literature verification status.${contextBlock}`,
 
     conclusion:
-      `Write Chapter 7 — Conclusion & Future Scope (${spec.chapterWordRange}) in polished, forward-looking academic paragraphs (NO bullet lists).\n` +
+      `Write Chapter 7 — Conclusion & Future Scope (${spec.chapterWordRange}) in polished, forward-looking academic paragraphs grounded strictly in "${ev.domain}" (NO bullet lists).\n` +
       `REQUIREMENTS:\n` +
-      `- Synthesize the main verified empirical findings and model evaluation outcomes without merely repeating numbers mechanically.\n` +
-      `- Explicitly assess how the study's research objectives were fulfilled (or note pending ML steps if 0 models exist).\n` +
-      `- Discuss realistic applied implications for practitioners in "${ev.domain}" and concrete, dataset-relevant directions for future longitudinal or external-validation research.${contextBlock}`,
+      `- Summarize the study, empirical/statistical/ML findings (only what actually executed), achievement of objectives, practical significance in "${ev.domain}", limitations, and concrete future research directions.${contextBlock}`,
 
     abstract:
       `Write a connected, publication-grade Scientific Abstract (${spec.abstractWordRange}) in fluent academic prose (NO bullet lists, NO markdown headers like "**Abstract**").\n` +
       `REQUIREMENTS:\n` +
-      `- Ensure the abstract meets the full ${spec.abstractWordRange} depth rather than a brief 2-sentence blurb.\n` +
-      `- Seamlessly integrate: domain background & research problem, explicit study aim, dataset provenance ("${ev.datasetName}", N=${ev.rowCount}, P=${ev.columnCount}, target "${ev.targetVariable}"), analytical & leak-free ML methodology, ${ev.models.length > 0 ? 'exact empirical results from the trained models & statistical findings (accuracy, precision, recall, F1, ROC-AUC/PR-AUC or R²/RMSE, top predictors)' : 'an explicit, transparent statement that AutoML model evaluation is currently pending execution without inventing metrics'}, and empirical conclusion.${contextBlock}`,
+      `- Meet full ${spec.abstractWordRange} depth seamlessly covering all 10 elements: (1) "${ev.domain}" background, (2) research problem, (3) research aim, (4) "${ev.datasetName}" dataset description, (5) sample size (N=${ev.rowCount}, P=${ev.columnCount}) & relevant variables including "${ev.targetVariable || 'primary variables'}", (6) research methodology, (7) statistical techniques performed, (8) ML techniques performed, (9) ${ev.models.length > 0 ? 'exact empirical results from trained models' : 'explicit statement that AutoML results remain pending without inventing scores'}, and (10) study conclusion.${contextBlock}`,
   };
 
-  // Assign chapters evenly across Groq's 3 independent 8k-TPM model buckets so all 8 calls succeed on pass 1:
-  // - 120B (3 calls, <=5.2k TPM): Introduction (+keywords), ML Results, Discussion (JSON)
-  // - 20B (3 calls, <=4.8k TPM): Methodology, EDA Narrative, Conclusion
-  // - Qwen 27B (2 plain-prose calls <=940 OTPM, <=2.7k TPM, reasoning_effort="none"): Literature Review, Abstract
+  // Balance chapters evenly across Groq's 3 independent 8k-TPM model buckets:
+  // - 120B (3 calls): Introduction (+title/gap/keywords), ML Results, Discussion
+  // - 20B (5 calls, compact): ProblemStatement/Aim/Objectives/RQ/Hypotheses, Methodology, EDA, Conclusion, Abstract
+  // - Qwen 27B (1 call <= 940 OTPM): Literature Review
   const modelOrderByChapter: Record<Exclude<ReportChapterKey, 'all'>, string[]> = {
     keywords: ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'],
     introduction: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'],
+    problemStatement: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'],
     literatureReview: ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'],
     materialsMethods: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'],
     edaNarrative: ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'],
@@ -1201,185 +1510,227 @@ async function generateSingleSectionViaAi(
   const minCharsByMode = (() => {
     if (chapter === 'keywords') return 20;
     if (chapter === 'abstract') {
-      return mode === 'concise_academic' ? 450 : mode === 'standard_academic' ? 750 : 950;
+      return mode === 'concise_academic' ? 420 : mode === 'standard_academic' ? 720 : 900;
     }
-    return mode === 'concise_academic' ? 500 : mode === 'standard_academic' ? 900 : 1200;
+    if (chapter === 'problemStatement') {
+      return mode === 'concise_academic' ? 420 : mode === 'standard_academic' ? 700 : 880;
+    }
+    return mode === 'concise_academic' ? 480 : mode === 'standard_academic' ? 880 : 1150;
   })();
 
-  const aiOut = await completeStructuredPrompt(
+  const parseAndFormatAiOutput = (rawText: string): { value: any; warnings: string[] } => {
+    if (chapter === 'keywords') {
+      try {
+        const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+        const arrMatch = cleaned.match(/\[[\s\S]*\]/);
+        const parsed = JSON.parse(arrMatch ? arrMatch[0] : cleaned);
+        if (Array.isArray(parsed) && parsed.length >= 3) {
+          return { value: parsed.map((s) => String(s).trim()).filter(Boolean).slice(0, 8), warnings: [] };
+        }
+      } catch {}
+      return { value: buildDeterministicSection('keywords', ev), warnings: ['Structured keywords fallback parser used.'] };
+    }
+
+    if (chapter === 'discussion') {
+      const raw = rawText.trim();
+      let discPart = '';
+      let limPart = '';
+      if (raw.includes('===LIMITATIONS===')) {
+        const idx = raw.indexOf('===LIMITATIONS===');
+        discPart = raw.slice(0, idx).replace(/^Part\s*1[^:\n]*:\s*/i, '').trim();
+        limPart = raw.slice(idx + '===LIMITATIONS==='.length).replace(/^Part\s*2[^:\n]*:\s*/i, '').trim();
+      } else if (/^\s*\{/.test(raw)) {
+        try {
+          const parsed = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || raw);
+          discPart = String(parsed.discussion || '').trim();
+          limPart = String(parsed.limitations || '').trim();
+        } catch {}
+      }
+      if (!discPart) {
+        const limSplit = raw.split(/\n\s*(?:#{1,4}\s*|\*\*)?(?:Study\s+)?Limitations(?:[^:\n]*):?\*?\*?\s*\n+/i);
+        if (limSplit.length >= 2) {
+          discPart = limSplit[0].trim();
+          limPart = limSplit.slice(1).join('\n\n').trim();
+        } else {
+          const paras = raw.split(/\n{2,}/).filter((p) => p.trim().length > 0);
+          if (paras.length >= 3) {
+            limPart = paras.slice(-1)[0].trim();
+            discPart = paras.slice(0, -1).join('\n\n').trim();
+          } else {
+            discPart = raw;
+            limPart = String(buildDeterministicSection('discussion', ev).limitations || '');
+          }
+        }
+      }
+      const discChk = lintHumanizeAndValidateProse(discPart, ev);
+      const limChk = lintHumanizeAndValidateProse(limPart || String(buildDeterministicSection('discussion', ev).limitations), ev);
+      return {
+        value: { discussion: discChk.sanitized, limitations: limChk.sanitized },
+        warnings: [...discChk.warnings, ...limChk.warnings],
+      };
+    }
+
+    const extractBetween = (raw: string, startTag: string, endTags: string[]) => {
+      const sIdx = raw.indexOf(startTag);
+      if (sIdx < 0) return '';
+      const body = raw.slice(sIdx + startTag.length);
+      let cut = body.length;
+      for (const et of endTags) {
+        const eIdx = body.indexOf(et);
+        if (eIdx >= 0 && eIdx < cut) cut = eIdx;
+      }
+      return body.slice(0, cut).trim();
+    };
+
+    if (chapter === 'introduction') {
+      const raw = rawText.trim();
+      const detIntro = buildDeterministicSection('introduction', ev);
+      const allIntroTags = ['===INTRODUCTION===', '===RESEARCH_GAP===', '===TITLE===', '===KEYWORDS==='];
+      const taggedIntro = raw.includes('===INTRODUCTION===')
+        ? extractBetween(raw, '===INTRODUCTION===', ['===RESEARCH_GAP===', '===TITLE===', '===KEYWORDS==='])
+        : '';
+      const firstTagIdx = ['===RESEARCH_GAP===', '===TITLE===', '===KEYWORDS===']
+        .map((t) => raw.indexOf(t))
+        .filter((i) => i >= 0)
+        .sort((a, b) => a - b)[0];
+      const preTagIntro = (firstTagIdx !== undefined ? raw.slice(0, firstTagIdx) : raw)
+        .replace(/^Part\s*1[^:\n]*:\s*/i, '')
+        .trim();
+      const introBody = taggedIntro.length >= preTagIntro.length ? taggedIntro : preTagIntro;
+      const gapBody = extractBetween(raw, '===RESEARCH_GAP===', allIntroTags.filter((t) => t !== '===RESEARCH_GAP===')) || '';
+      const titleRaw = extractBetween(raw, '===TITLE===', allIntroTags.filter((t) => t !== '===TITLE===')).replace(/^["'*#\s]+|["'*\s]+$/g, '');
+      const kwRaw = extractBetween(raw, '===KEYWORDS===', allIntroTags.filter((t) => t !== '===KEYWORDS==='));
+      const kwList = kwRaw
+        ? kwRaw.split(/[,\n]+/).map((s) => s.replace(/^[-*\d.)\s]+/, '').trim()).filter(Boolean).slice(0, 8)
+        : buildDeterministicSection('keywords', ev);
+
+      const introChk = lintHumanizeAndValidateProse(introBody, ev);
+      const gapChk = lintHumanizeAndValidateProse(gapBody || detIntro.researchGap, ev);
+      return {
+        value: {
+          suggestedTitle: titleRaw && titleRaw.length >= 12 ? titleRaw.slice(0, 220) : ev.suggestedTitle,
+          introduction: introChk.sanitized,
+          researchGap: gapChk.sanitized,
+          keywords: kwList,
+        },
+        warnings: [...introChk.warnings, ...gapChk.warnings],
+      };
+    }
+
+    if (chapter === 'problemStatement') {
+      const raw = rawText.trim();
+      const detProb = buildDeterministicSection('problemStatement', ev);
+      const allProbTags = ['===PROBLEM_STATEMENT===', '===RESEARCH_AIM===', '===OBJECTIVES===', '===RESEARCH_QUESTIONS===', '===HYPOTHESES==='];
+      const taggedProb = raw.includes('===PROBLEM_STATEMENT===')
+        ? extractBetween(raw, '===PROBLEM_STATEMENT===', allProbTags.filter((t) => t !== '===PROBLEM_STATEMENT==='))
+        : '';
+      const tags = ['===RESEARCH_AIM===', '===OBJECTIVES===', '===RESEARCH_QUESTIONS===', '===HYPOTHESES==='];
+      const firstTagIdx = tags.map((t) => raw.indexOf(t)).filter((i) => i >= 0).sort((a, b) => a - b)[0];
+      const preTagProb = (firstTagIdx !== undefined ? raw.slice(0, firstTagIdx) : raw)
+        .replace(/^Part\s*1[^:\n]*:\s*/i, '')
+        .trim();
+      const probBody = taggedProb.length >= preTagProb.length ? taggedProb : preTagProb;
+      const aimBody = extractBetween(raw, '===RESEARCH_AIM===', allProbTags.filter((t) => t !== '===RESEARCH_AIM===')) || detProb.researchAim;
+      const objBody = extractBetween(raw, '===OBJECTIVES===', allProbTags.filter((t) => t !== '===OBJECTIVES===')) || detProb.objectives;
+      const rqBody = extractBetween(raw, '===RESEARCH_QUESTIONS===', allProbTags.filter((t) => t !== '===RESEARCH_QUESTIONS===')) || detProb.researchQuestions;
+      const hypBody = extractBetween(raw, '===HYPOTHESES===', allProbTags.filter((t) => t !== '===HYPOTHESES===')) || detProb.hypotheses;
+
+      const pChk = lintHumanizeAndValidateProse(probBody, ev);
+      const aChk = lintHumanizeAndValidateProse(aimBody, ev);
+      const oChk = lintHumanizeAndValidateProse(objBody, ev, { isStructuredListOk: true });
+      const rqChk = lintHumanizeAndValidateProse(rqBody, ev, { isStructuredListOk: true });
+      const hChk = lintHumanizeAndValidateProse(hypBody, ev, { isStructuredListOk: true });
+      return {
+        value: {
+          problemStatement: pChk.sanitized,
+          researchAim: aChk.sanitized,
+          objectives: oChk.sanitized,
+          researchQuestions: rqChk.sanitized,
+          hypotheses: hChk.sanitized,
+        },
+        warnings: [...pChk.warnings, ...aChk.warnings, ...oChk.warnings, ...rqChk.warnings, ...hChk.warnings],
+      };
+    }
+
+    const checked = lintHumanizeAndValidateProse(rawText, ev);
+    if (
+      chapter === 'mlNarrative' &&
+      ev.models.length === 0 &&
+      !/no completed machine learning experiments are available for this dataset/i.test(checked.sanitized)
+    ) {
+      checked.sanitized =
+        `No completed machine learning experiments are available for this dataset. Run AutoML Studio before generating the machine learning results chapter.\n\n${checked.sanitized}`;
+    }
+    return { value: checked.sanitized, warnings: checked.warnings };
+  };
+
+  let aiOut = await completeStructuredPrompt(
     systemPrompt,
     promptByChapter[chapter],
     spec.maxTokens,
     modelOrderByChapter[chapter],
-    {
-      minChars: minCharsByMode,
-      requireValidJson: false,
-    }
+    { minChars: minCharsByMode, requireValidJson: false }
   );
 
   if (!aiOut) {
     return {
-      value: buildDeterministicSection(chapter, ev),
-      warnings: [`Generated "${chapter}" via grounded deterministic engine because Groq/OpenAI/Ollama could not be reached.`],
-      provider: 'deterministic',
-      model: 'researchmate-grounded-v2',
+      value: null,
+      warnings: [`Groq AI could not generate "${chapter}" cleanly within quota/timeout limits.`],
+      provider: 'failed',
+      model: 'none',
+      failed: true,
+      failureReason: `AI synthesis unavailable for "${chapter}" (Groq quota or connectivity limit). Retry this chapter independently.`,
     };
   }
 
-  if (chapter === 'keywords') {
-    try {
-      const cleaned = aiOut.text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-      const arrMatch = cleaned.match(/\[[\s\S]*\]/);
-      const parsed = JSON.parse(arrMatch ? arrMatch[0] : cleaned);
-      if (Array.isArray(parsed) && parsed.length >= 3) {
-        return {
-          value: parsed.map((s) => String(s).trim()).filter(Boolean).slice(0, 8),
-          warnings: [],
-          provider: aiOut.provider,
-          model: aiOut.model,
-        };
-      }
-    } catch {}
+  let formatted = parseAndFormatAiOutput(aiOut.text);
+  let domainCheck = validateChapterAgainstEvidence(chapter, formatted.value, ev);
+
+  // Automatic 1x corrective regeneration if domain mismatch or factual violation occurred
+  if (!domainCheck.valid) {
+    const repairPrompt =
+      `${promptByChapter[chapter]}\n\n` +
+      `CORRECTION REQUIRED — YOUR PREVIOUS DRAFT FAILED VALIDATION FOR THESE EXACT REASONS:\n` +
+      domainCheck.issues.map((i) => `- ${i}`).join('\n') +
+      `\nRewrite completely anchored in "${ev.domain}", dataset "${ev.datasetName}" (N=${ev.rowCount}, P=${ev.columnCount}), and target "${ev.targetVariable}".`;
+    const retriedOut = await completeStructuredPrompt(
+      systemPrompt,
+      repairPrompt,
+      spec.maxTokens,
+      modelOrderByChapter[chapter],
+      { minChars: minCharsByMode, requireValidJson: false }
+    );
+    if (retriedOut) {
+      aiOut = retriedOut;
+      formatted = parseAndFormatAiOutput(retriedOut.text);
+      domainCheck = validateChapterAgainstEvidence(chapter, formatted.value, ev);
+    }
+  }
+
+  if (!domainCheck.valid) {
     return {
-      value: buildDeterministicSection('keywords', ev),
-      warnings: ['Structured keywords fallback parser used.'],
+      value: null,
+      warnings: [...formatted.warnings, ...domainCheck.issues],
       provider: aiOut.provider,
       model: aiOut.model,
+      failed: true,
+      failureReason: domainCheck.issues.join(' '),
     };
   }
 
-  if (chapter === 'discussion') {
-    const raw = aiOut.text.trim();
-    let discPart = '';
-    let limPart = '';
-    if (raw.includes('===LIMITATIONS===')) {
-      const idx = raw.indexOf('===LIMITATIONS===');
-      discPart = raw.slice(0, idx).replace(/^Part\s*1[^:\n]*:\s*/i, '').trim();
-      limPart = raw.slice(idx + '===LIMITATIONS==='.length).replace(/^Part\s*2[^:\n]*:\s*/i, '').trim();
-    } else if (/^\s*\{/.test(raw)) {
-      try {
-        const parsed = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || raw);
-        discPart = String(parsed.discussion || '').trim();
-        limPart = String(parsed.limitations || '').trim();
-      } catch {}
-    }
-    if (!discPart) {
-      const limSplit = raw.split(/\n\s*(?:#{1,4}\s*|\*\*)?(?:Study\s+)?Limitations(?:[^:\n]*):?\*?\*?\s*\n+/i);
-      if (limSplit.length >= 2) {
-        discPart = limSplit[0].trim();
-        limPart = limSplit.slice(1).join('\n\n').trim();
-      } else {
-        const paras = raw.split(/\n{2,}/).filter((p) => p.trim().length > 0);
-        if (paras.length >= 3) {
-          limPart = paras.slice(-1)[0].trim();
-          discPart = paras.slice(0, -1).join('\n\n').trim();
-        } else {
-          discPart = raw;
-          limPart = String(buildDeterministicSection('discussion', ev).limitations || '');
-        }
-      }
-    }
-    const discChk = lintHumanizeAndValidateProse(discPart, ev);
-    const limChk = lintHumanizeAndValidateProse(limPart || String(buildDeterministicSection('discussion', ev).limitations), ev);
-    return {
-      value: {
-        discussion: discChk.sanitized,
-        limitations: limChk.sanitized,
-      },
-      warnings: [...discChk.warnings, ...limChk.warnings],
-      provider: aiOut.provider,
-      model: aiOut.model,
-    };
-  }
-
-  if (chapter === 'introduction') {
-    const raw = aiOut.text.trim();
-    let parsedObj: Record<string, any> | null = null;
-    if (raw.includes('===RESEARCH_GAP===') || raw.includes('===OBJECTIVES===')) {
-      const extractBetween = (startTag: string, endTags: string[]) => {
-        const sIdx = raw.indexOf(startTag);
-        if (sIdx < 0) return '';
-        const body = raw.slice(sIdx + startTag.length);
-        let cut = body.length;
-        for (const et of endTags) {
-          const eIdx = body.indexOf(et);
-          if (eIdx >= 0 && eIdx < cut) cut = eIdx;
-        }
-        return body.slice(0, cut).trim();
-      };
-      const firstTagIdx = ['===RESEARCH_GAP===', '===OBJECTIVES===', '===HYPOTHESES===', '===KEYWORDS===']
-        .map((t) => raw.indexOf(t))
-        .filter((i) => i >= 0)
-        .sort((a, b) => a - b)[0];
-      const introBody = (firstTagIdx !== undefined ? raw.slice(0, firstTagIdx) : raw)
-        .replace(/^Part\s*1[^:\n]*:\s*/i, '')
-        .trim();
-      const kwRaw = extractBetween('===KEYWORDS===', []);
-      const kwList = kwRaw
-        ? kwRaw.split(/[,\n]+/).map((s) => s.replace(/^[-*\d.)\s]+/, '').trim()).filter(Boolean).slice(0, 8)
-        : buildDeterministicSection('keywords', ev);
-      const detIntro = buildDeterministicSection('introduction', ev);
-      parsedObj = {
-        introduction: introBody || detIntro.introduction,
-        researchGap: extractBetween('===RESEARCH_GAP===', ['===OBJECTIVES===', '===HYPOTHESES===', '===KEYWORDS===']) || detIntro.researchGap,
-        objectives: extractBetween('===OBJECTIVES===', ['===HYPOTHESES===', '===KEYWORDS===']) || detIntro.objectives,
-        hypotheses: extractBetween('===HYPOTHESES===', ['===KEYWORDS===']) || detIntro.hypotheses,
-        keywords: kwList,
-      };
-    } else {
-      try {
-        const cleaned = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-        const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
-        parsedObj = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
-      } catch {
-        const detIntro = buildDeterministicSection('introduction', ev);
-        parsedObj = {
-          introduction: raw,
-          researchGap: detIntro.researchGap,
-          objectives: detIntro.objectives,
-          hypotheses: detIntro.hypotheses,
-          keywords: buildDeterministicSection('keywords', ev),
-        };
-      }
-    }
-    const parsed = parsedObj;
-    if (parsed) {
-      const allWarn: string[] = [];
-      const sanitizedObj: Record<string, any> = {};
-      for (const [k, v] of Object.entries(parsed)) {
-        if (k === 'keywords' && Array.isArray(v)) {
-          sanitizedObj.keywords = v.map((item) => String(item).trim()).filter(Boolean).slice(0, 8);
-          continue;
-        }
-        const chk = lintHumanizeAndValidateProse(String(v || ''), ev, {
-          isStructuredListOk: k === 'objectives' || k === 'hypotheses',
-        });
-        sanitizedObj[k] = chk.sanitized;
-        allWarn.push(...chk.warnings);
-      }
-      return { value: sanitizedObj, warnings: allWarn, provider: aiOut.provider, model: aiOut.model };
-    }
-    return {
-      value: buildDeterministicSection(chapter, ev),
-      warnings: [`Structured JSON fallback applied for "${chapter}".`],
-      provider: aiOut.provider,
-      model: aiOut.model,
-    };
-  }
-
-  const checked = lintHumanizeAndValidateProse(aiOut.text, ev);
   return {
-    value: checked.sanitized,
-    warnings: checked.warnings,
+    value: formatted.value,
+    warnings: formatted.warnings,
     provider: aiOut.provider,
     model: aiOut.model,
+    failed: false,
   };
 }
 
 /**
- * Runs background AI report generation job (QUEUED -> PROCESSING -> COMPLETED / FAILED)
- * with Groq-powered humanized synthesis, shared conceptual spine, 3 quality modes,
- * and preservation of manually edited chapters.
+ * Runs background AI report generation job (QUEUED -> PROCESSING -> COMPLETED / PARTIAL / FAILED)
+ * with DatasetUnderstanding context, Groq-powered synthesis, strict domain/fact validation,
+ * and per-chapter failure tracking so incomplete reports are never marked COMPLETED.
  */
 export async function runReportGenerationJobInBackground(params: {
   jobId: string;
@@ -1389,6 +1740,9 @@ export async function runReportGenerationJobInBackground(params: {
   writingMode?: AiWritingMode;
   customInstructions?: string;
   preserveChapters?: string[];
+  onlyChapters?: Exclude<ReportChapterKey, 'all'>[];
+  targetVariable?: string | null;
+  researchTopic?: string | null;
   existingBundle?: Partial<GeneratedReportBundle>;
 }) {
   const {
@@ -1399,6 +1753,9 @@ export async function runReportGenerationJobInBackground(params: {
     writingMode = 'detailed_research',
     customInstructions,
     preserveChapters = [],
+    onlyChapters,
+    targetVariable,
+    researchTopic,
     existingBundle,
   } = params;
 
@@ -1408,22 +1765,34 @@ export async function runReportGenerationJobInBackground(params: {
       data: {
         status: 'PROCESSING',
         progressPct: 6,
-        currentStage: 'Building unified research context brief (dataset, AutoML metrics, stats & verified literature)',
+        currentStage: 'Extracting Dataset Understanding & building unified research context brief',
       },
     });
 
-    const ev = await collectReportEvidence(projectId, datasetId);
+    const ev = await collectReportEvidence(projectId, datasetId, { targetVariable, researchTopic });
     const preserveSet = new Set(targetChapter === 'all' ? preserveChapters : []);
 
+    const existingStatuses: Record<string, 'COMPLETED' | 'FAILED'> = {
+      ...(existingBundle?.chapterStatuses || {}),
+    };
+    const failedChaptersSet = new Set<string>(
+      Array.isArray(existingBundle?.failedChapters) ? existingBundle!.failedChapters : []
+    );
+
     const bundle: GeneratedReportBundle = {
+      suggestedTitle: existingBundle?.suggestedTitle || ev.suggestedTitle,
+      researchDomain: ev.domain,
       keywords:
         Array.isArray(existingBundle?.keywords) && existingBundle!.keywords!.length > 0
           ? existingBundle!.keywords!
           : buildDeterministicSection('keywords', ev),
       abstract: existingBundle?.abstract || '',
       introduction: existingBundle?.introduction || '',
+      problemStatement: existingBundle?.problemStatement || '',
       researchGap: existingBundle?.researchGap || '',
+      researchAim: existingBundle?.researchAim || '',
       objectives: existingBundle?.objectives || '',
+      researchQuestions: existingBundle?.researchQuestions || '',
       hypotheses: existingBundle?.hypotheses || '',
       literatureReview: existingBundle?.literatureReview || '',
       materialsMethods: existingBundle?.materialsMethods || '',
@@ -1437,6 +1806,10 @@ export async function runReportGenerationJobInBackground(params: {
       verificationNotice: ev.literature.verificationNotice,
       verifiedReferences: ev.literature.allReferences,
       claimValidationWarnings: [],
+      validationErrors: [],
+      chapterStatuses: existingStatuses,
+      failedChapters: [],
+      chapterProviders: { ...(existingBundle?.chapterProviders || {}) },
       aiProviderUsed: existingBundle?.aiProviderUsed || 'groq',
       aiModelUsed: existingBundle?.aiModelUsed || 'openai/gpt-oss-120b',
       generatedAt: new Date().toISOString(),
@@ -1446,8 +1819,15 @@ export async function runReportGenerationJobInBackground(params: {
         rowCount: ev.rowCount,
         columnCount: ev.columnCount,
         domain: ev.domain,
+        domainSubtopic: ev.domainSubtopic,
+        suggestedStudyTitle: ev.suggestedTitle,
         targetVariable: ev.targetVariable,
+        targetConfidence: ev.targetConfidence,
+        needsTargetConfirmation: ev.needsTargetConfirmation,
         taskType: ev.taskType,
+        primaryTask: ev.primaryTask,
+        recommendedTasks: ev.recommendedTasks,
+        suitabilityWarnings: ev.suitabilityWarnings,
         mlModelCount: ev.models.length,
         figureCount: ev.figureCount,
         analysisCount: ev.analyses.length,
@@ -1455,17 +1835,34 @@ export async function runReportGenerationJobInBackground(params: {
     };
 
     const allWarnings: string[] = [];
-    const chapterProviders: Record<string, string> = {};
-    let lastProvider = 'deterministic';
-    let lastModel = 'researchmate-grounded-v2';
+    const validationErrors: string[] = [];
+    const chapterProviders: Record<string, string> = { ...(bundle.chapterProviders || {}) };
+    let lastProvider = existingBundle?.aiProviderUsed || 'groq';
+    let lastModel = existingBundle?.aiModelUsed || 'openai/gpt-oss-120b';
+    let succeededCount = 0;
 
-    const applyResultToBundle = (ch: Exclude<ReportChapterKey, 'all'>, res: { value: any; warnings: string[]; provider: string; model: string }) => {
+    const applyResultToBundle = (
+      ch: Exclude<ReportChapterKey, 'all'>,
+      res: { value: any; warnings: string[]; provider: string; model: string; failed?: boolean; failureReason?: string }
+    ) => {
       allWarnings.push(...res.warnings);
+      if (res.failed || res.value === null) {
+        existingStatuses[ch] = 'FAILED';
+        failedChaptersSet.add(ch);
+        chapterProviders[ch] = `failed/${res.model}`;
+        if (res.failureReason) validationErrors.push(`${ch}: ${res.failureReason}`);
+        return;
+      }
+
+      succeededCount++;
+      existingStatuses[ch] = 'COMPLETED';
+      failedChaptersSet.delete(ch);
       chapterProviders[ch] = `${res.provider}/${res.model}`;
-      if (res.provider !== 'deterministic') {
+      if (res.provider !== 'deterministic' && res.provider !== 'failed') {
         lastProvider = res.provider;
         lastModel = res.model;
       }
+
       if (ch === 'keywords') bundle.keywords = res.value;
       else if (ch === 'abstract') bundle.abstract = res.value;
       else if (ch === 'introduction') {
@@ -1473,9 +1870,14 @@ export async function runReportGenerationJobInBackground(params: {
           bundle.keywords = res.value.keywords;
           chapterProviders.keywords = `${res.provider}/${res.model}`;
         }
+        if (res.value.suggestedTitle) bundle.suggestedTitle = res.value.suggestedTitle;
         bundle.introduction = res.value.introduction || '';
         bundle.researchGap = res.value.researchGap || '';
+      } else if (ch === 'problemStatement') {
+        bundle.problemStatement = res.value.problemStatement || '';
+        bundle.researchAim = res.value.researchAim || '';
         bundle.objectives = res.value.objectives || '';
+        bundle.researchQuestions = res.value.researchQuestions || '';
         bundle.hypotheses = res.value.hypotheses || '';
       } else if (ch === 'literatureReview') bundle.literatureReview = res.value;
       else if (ch === 'materialsMethods') bundle.materialsMethods = res.value;
@@ -1488,9 +1890,10 @@ export async function runReportGenerationJobInBackground(params: {
     };
 
     const currentSpine = (): ConceptualSpine | null =>
-      bundle.objectives || bundle.hypotheses
+      bundle.objectives || bundle.hypotheses || bundle.problemStatement
         ? {
             coreThesis: bundle.introduction?.slice(0, 500) || ev.projectTitle,
+            problemStatementText: bundle.problemStatement || '',
             objectivesText: bundle.objectives || '',
             hypothesesText: bundle.hypotheses || '',
           }
@@ -1507,9 +1910,9 @@ export async function runReportGenerationJobInBackground(params: {
       const res = await generateSingleSectionViaAi(targetChapter, ev, writingMode, currentSpine(), customInstructions);
       applyResultToBundle(targetChapter, res);
     } else {
-      // Execute sequentially in dependency order across 8 calls (keywords bundled into Ch.1) within Groq TPM budgets
-      const orderedPlan: Exclude<ReportChapterKey, 'all'>[] = [
+      const fullSequence: Exclude<ReportChapterKey, 'all'>[] = [
         'introduction',
+        'problemStatement',
         'literatureReview',
         'materialsMethods',
         'edaNarrative',
@@ -1517,11 +1920,14 @@ export async function runReportGenerationJobInBackground(params: {
         'discussion',
         'conclusion',
         'abstract',
-      ].filter((c): c is Exclude<ReportChapterKey, 'all'> => !preserveSet.has(c));
+      ];
+      const orderedPlan = (Array.isArray(onlyChapters) && onlyChapters.length > 0 ? onlyChapters : fullSequence).filter(
+        (c): c is Exclude<ReportChapterKey, 'all'> => !preserveSet.has(c)
+      );
 
       for (let i = 0; i < orderedPlan.length; i++) {
         const ch = orderedPlan[i];
-        const pct = Math.min(94, 12 + Math.round(((i + 0.5) / orderedPlan.length) * 82));
+        const pct = Math.min(94, 12 + Math.round(((i + 0.5) / Math.max(1, orderedPlan.length)) * 82));
         await prisma.reportGenerationJob.update({
           where: { id: jobId },
           data: {
@@ -1532,32 +1938,54 @@ export async function runReportGenerationJobInBackground(params: {
         const spineArg = ch === 'keywords' || ch === 'introduction' ? null : currentSpine();
         const res = await generateSingleSectionViaAi(ch, ev, writingMode, spineArg, customInstructions);
         applyResultToBundle(ch, res);
+        bundle.chapterStatuses = { ...existingStatuses };
+        bundle.failedChapters = [...failedChaptersSet];
         await prisma.reportGenerationJob.update({
           where: { id: jobId },
           data: {
-            progressPct: Math.min(96, 12 + Math.round(((i + 1) / orderedPlan.length) * 84)),
+            progressPct: Math.min(96, 12 + Math.round(((i + 1) / Math.max(1, orderedPlan.length)) * 84)),
             chaptersJson: JSON.stringify(bundle),
           },
         });
       }
     }
 
+    const failedList = [...failedChaptersSet];
     bundle.writingMode = writingMode;
     bundle.chapterProviders = chapterProviders;
+    bundle.chapterStatuses = existingStatuses;
+    bundle.failedChapters = failedList;
+    bundle.validationErrors = [...new Set(validationErrors)];
     bundle.claimValidationWarnings = [...new Set(allWarnings)];
-    bundle.aiProviderUsed = lastProvider;
-    bundle.aiModelUsed = lastModel;
+    bundle.aiProviderUsed = succeededCount > 0 ? lastProvider : 'failed';
+    bundle.aiModelUsed = succeededCount > 0 ? lastModel : 'none';
     bundle.generatedAt = new Date().toISOString();
+
+    // Section 9: Prevent incomplete reports from being marked as COMPLETED
+    const finalStatus =
+      failedList.length === 0
+        ? 'COMPLETED'
+        : succeededCount > 0 || Object.values(existingStatuses).some((s) => s === 'COMPLETED')
+          ? 'PARTIAL'
+          : 'FAILED';
+
+    const finalStage =
+      finalStatus === 'COMPLETED'
+        ? `Humanized academic synthesis completed (${WRITING_MODE_SPECS[writingMode].label})`
+        : finalStatus === 'PARTIAL'
+          ? `Saved completed chapters; ${failedList.length} chapter(s) failed and can be retried (${failedList.join(', ')})`
+          : `Report generation failed (${validationErrors[0] || 'Groq AI unreachable'})`;
 
     await prisma.reportGenerationJob.update({
       where: { id: jobId },
       data: {
-        status: 'COMPLETED',
-        progressPct: 100,
-        currentStage: `Humanized academic synthesis completed (${WRITING_MODE_SPECS[writingMode].label})`,
+        status: finalStatus,
+        progressPct: finalStatus === 'COMPLETED' ? 100 : Math.max(10, Math.round((succeededCount / Math.max(1, succeededCount + failedList.length)) * 100)),
+        currentStage: finalStage,
+        errorMessage: failedList.length > 0 ? validationErrors.join(' | ') || `Failed chapters: ${failedList.join(', ')}` : null,
         chaptersJson: JSON.stringify(bundle),
         evidenceJson: JSON.stringify(bundle.evidenceSummary),
-        completedAt: new Date(),
+        completedAt: finalStatus === 'COMPLETED' ? new Date() : null,
       },
     });
   } catch (err: any) {

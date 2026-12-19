@@ -18,6 +18,7 @@ const VALID_CHAPTERS = new Set<ReportChapterKey>([
   'keywords',
   'abstract',
   'introduction',
+  'problemStatement',
   'literatureReview',
   'materialsMethods',
   'edaNarrative',
@@ -90,11 +91,13 @@ export async function GET(req: NextRequest) {
           (j.status === 'QUEUED' || j.status === 'PROCESSING') &&
           new Date(j.updatedAt).getTime() >= staleCutoff
       ) || null;
-    const latestCompleted = jobs.find((j) => j.status === 'COMPLETED') || null;
+    const latestCompleted = jobs.find((j) => j.status === 'COMPLETED' || j.status === 'PARTIAL') || null;
+    const latestJob = jobs[0] || null;
 
     return NextResponse.json({
       activeJob: formatJobPayload(activeJob),
       latestCompleted: formatJobPayload(latestCompleted),
+      latestJob: formatJobPayload(latestJob),
       recentJobs: jobs.map(formatJobPayload),
     });
   } catch (error: any) {
@@ -112,6 +115,9 @@ export async function POST(req: NextRequest) {
       writingMode: rawWritingMode = 'detailed_research',
       customInstructions,
       preserveChapters = [],
+      onlyChapters,
+      targetVariable = null,
+      researchTopic = null,
       existingBundle,
       syncAwait = false,
     } = body || {};
@@ -176,6 +182,11 @@ export async function POST(req: NextRequest) {
         writingMode,
         customInstructions,
         preserveChapters: Array.isArray(preserveChapters) ? preserveChapters : [],
+        onlyChapters: Array.isArray(onlyChapters)
+          ? onlyChapters.filter((c: any) => VALID_CHAPTERS.has(c) && c !== 'all')
+          : undefined,
+        targetVariable,
+        researchTopic,
         existingBundle,
       });
 

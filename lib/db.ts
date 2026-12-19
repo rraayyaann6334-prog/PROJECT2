@@ -48,6 +48,7 @@ const SCHEMA_DDL_STATEMENTS: string[] = [
     "fileSizeBytes" INTEGER NOT NULL DEFAULT 0,
     "columnsMetadata" TEXT NOT NULL DEFAULT '[]',
     "dataQualityReport" TEXT NOT NULL DEFAULT '{}',
+    "understandingJson" TEXT NOT NULL DEFAULT '{}',
     "isCleaned" BOOLEAN NOT NULL DEFAULT false,
     "parentDatasetId" TEXT,
     "cleaningSteps" TEXT NOT NULL DEFAULT '[]',
@@ -360,10 +361,13 @@ export async function ensureDatabaseSchemaReady(): Promise<void> {
         )) as { name: string }[];
 
         if (Array.isArray(rows) && rows.length >= 10) {
-          const reportJobCols = (await prisma.$queryRawUnsafe(
-            `PRAGMA table_info("ReportGenerationJob")`
-          )) as { name: string }[];
-          if (Array.isArray(reportJobCols) && reportJobCols.some((c) => c.name === 'writingMode')) {
+          const [reportJobCols, dsCols] = await Promise.all([
+            prisma.$queryRawUnsafe(`PRAGMA table_info("ReportGenerationJob")`) as Promise<{ name: string }[]>,
+            prisma.$queryRawUnsafe(`PRAGMA table_info("Dataset")`) as Promise<{ name: string }[]>,
+          ]);
+          const hasWritingMode = Array.isArray(reportJobCols) && reportJobCols.some((c) => c.name === 'writingMode');
+          const hasUnderstanding = Array.isArray(dsCols) && dsCols.some((c) => c.name === 'understandingJson');
+          if (hasWritingMode && hasUnderstanding) {
             return;
           }
         }
@@ -403,6 +407,14 @@ export async function ensureDatabaseSchemaReady(): Promise<void> {
         if (Array.isArray(reportJobCols) && !reportJobCols.some((c) => c.name === 'writingMode')) {
           await prisma.$executeRawUnsafe(
             `ALTER TABLE "ReportGenerationJob" ADD COLUMN "writingMode" TEXT NOT NULL DEFAULT 'detailed_research'`
+          );
+        }
+        const datasetCols = (await prisma.$queryRawUnsafe(
+          `PRAGMA table_info("Dataset")`
+        )) as { name: string }[];
+        if (Array.isArray(datasetCols) && !datasetCols.some((c) => c.name === 'understandingJson')) {
+          await prisma.$executeRawUnsafe(
+            `ALTER TABLE "Dataset" ADD COLUMN "understandingJson" TEXT NOT NULL DEFAULT '{}'`
           );
         }
       } catch {

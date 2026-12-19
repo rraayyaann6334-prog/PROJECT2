@@ -99,6 +99,12 @@ interface ReportCustomizerDrawerProps {
     setAbstractText: (v: string) => void;
     introText: string;
     setIntroText: (v: string) => void;
+    problemStatementText?: string;
+    setProblemStatementText?: (v: string) => void;
+    researchAimText?: string;
+    setResearchAimText?: (v: string) => void;
+    researchQuestionsText?: string;
+    setResearchQuestionsText?: (v: string) => void;
     litReviewText: string;
     setLitReviewText: (v: string) => void;
     researchGapText: string;
@@ -258,9 +264,18 @@ export default function ReportCustomizerDrawer({
     ? [
         { id: 'abstract', label: 'Executive Abstract', value: narratives.abstractText, setter: narratives.setAbstractText },
         { id: 'introduction', label: 'Ch. 1 Introduction', value: narratives.introText, setter: narratives.setIntroText },
-        { id: 'researchGap', label: 'Ch. 1.2 Research Gap', value: narratives.researchGapText, setter: narratives.setResearchGapText },
-        { id: 'objectives', label: 'Ch. 1.3 Objectives', value: narratives.objectivesText, setter: narratives.setObjectivesText },
-        { id: 'hypotheses', label: 'Ch. 1.4 Hypotheses', value: narratives.hypothesesText, setter: narratives.setHypothesesText },
+        ...(narratives.setProblemStatementText
+          ? [{ id: 'problemStatement', label: 'Ch. 1.2 Problem Statement', value: narratives.problemStatementText || '', setter: narratives.setProblemStatementText }]
+          : []),
+        ...(narratives.setResearchAimText
+          ? [{ id: 'researchAim', label: 'Ch. 1.3 Aim', value: narratives.researchAimText || '', setter: narratives.setResearchAimText }]
+          : []),
+        { id: 'researchGap', label: 'Ch. 1.4 Research Gap', value: narratives.researchGapText, setter: narratives.setResearchGapText },
+        { id: 'objectives', label: 'Ch. 1.5 Objectives', value: narratives.objectivesText, setter: narratives.setObjectivesText },
+        ...(narratives.setResearchQuestionsText
+          ? [{ id: 'researchQuestions', label: 'Ch. 1.6 Research Questions', value: narratives.researchQuestionsText || '', setter: narratives.setResearchQuestionsText }]
+          : []),
+        { id: 'hypotheses', label: 'Ch. 1.7 Hypotheses', value: narratives.hypothesesText, setter: narratives.setHypothesesText },
         { id: 'literatureReview', label: 'Ch. 2 Literature Review', value: narratives.litReviewText, setter: narratives.setLitReviewText },
         { id: 'materialsMethods', label: 'Ch. 3 Methodology', value: narratives.materialsMethodsText, setter: narratives.setMaterialsMethodsText },
         ...(narratives.setEdaNarrativeText

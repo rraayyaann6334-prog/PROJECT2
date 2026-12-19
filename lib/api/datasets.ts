@@ -3,6 +3,7 @@ import fs from 'fs';
 import prisma, { ensureProjectExists } from '@/lib/db';
 import { parseCSVString, parseExcelBuffer, inspectDataset } from '@/lib/data-processor';
 import { saveDatasetFile } from '@/lib/local-storage';
+import { buildDatasetUnderstanding } from '@/lib/dataset-understanding';
 
 export async function GET(req: NextRequest) {
   try {
@@ -126,6 +127,10 @@ export async function POST(req: NextRequest) {
 
     // Inspect columns & data quality
     const { columns, qualityReport } = inspectDataset(rows);
+    const parentProj = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { title: true, fieldOfStudy: true },
+    });
 
     const dataset = await prisma.dataset.create({
       data: {
@@ -150,11 +155,28 @@ export async function POST(req: NextRequest) {
       finalSizeBytes = stats.size;
     } catch {}
 
+    const understanding = buildDatasetUnderstanding({
+      datasetId: dataset.id,
+      projectId,
+      datasetName: dataset.name,
+      originalFilename: dataset.originalFilename,
+      fileType,
+      rowCount: rows.length,
+      columnCount: columns.length,
+      fileSizeBytes: finalSizeBytes || fileSizeBytes,
+      columns,
+      qualityReport,
+      rowsSample: rows.slice(0, 2000),
+      projectTitle: parentProj?.title,
+      fieldOfStudy: parentProj?.fieldOfStudy,
+    });
+
     const updated = await prisma.dataset.update({
       where: { id: dataset.id },
       data: {
         filePath,
         fileSizeBytes: finalSizeBytes || fileSizeBytes,
+        understandingJson: JSON.stringify(understanding),
       },
     });
 

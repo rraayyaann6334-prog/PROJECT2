@@ -28,13 +28,9 @@ function buildDomainQuery(params: {
   datasetName: string;
   targetVariable?: string | null;
   taskType?: string | null;
-}): string {
-  const tokens: string[] = [];
-  const rawCombined = `${params.projectTitle} ${params.datasetName} ${params.domain}`
-    .replace(/[_.\-]+/g, ' ')
-    .toLowerCase();
-
-  // Extract informative domain keywords while removing file extensions & generic boilerplate
+  searchTerms?: string[];
+  columnNames?: string[];
+}): { query: string; coreDomainTokens: string[] } {
   const stopWords = new Set([
     'csv',
     'xlsx',
@@ -57,23 +53,56 @@ function buildDomainQuery(params: {
     'for',
     'new',
     'scientific',
+    'general',
+    'applied',
+    'quantitative',
+    'analytics',
+    'machine',
+    'learning',
+    'predictive',
+    'modeling',
+    'model',
+    'classification',
+    'regression',
+    'empirical',
   ]);
-  const words = rawCombined
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length >= 3 && !stopWords.has(w) && !/^\d+$/.test(w));
 
-  for (const w of words) {
-    if (!tokens.includes(w)) tokens.push(w);
-    if (tokens.length >= 4) break;
+  const rawSourceText = [
+    ...(Array.isArray(params.searchTerms) ? params.searchTerms : []),
+    params.domain,
+    params.projectTitle,
+    params.datasetName,
+    ...(Array.isArray(params.columnNames) ? params.columnNames.slice(0, 10) : []),
+  ]
+    .join(' ')
+    .replace(/[_.\-]+/g, ' ')
+    .toLowerCase();
+
+  const tokens: string[] = [];
+  for (const w of rawSourceText.split(/[^a-z0-9]+/)) {
+    if (w.length >= 3 && !stopWords.has(w) && !/^\d+$/.test(w) && !tokens.includes(w)) {
+      tokens.push(w);
+      if (tokens.length >= 7) break;
+    }
   }
 
-  if (params.taskType && params.taskType !== 'none' && !tokens.includes(params.taskType)) {
-    tokens.push(params.taskType === 'classification' ? 'classification' : params.taskType);
-  }
-  if (!tokens.some((t) => t === 'machine' || t === 'learning' || t === 'predictive')) {
-    tokens.push('machine learning');
-  }
-  return tokens.join(' ').trim() || 'predictive modeling machine learning tabular data';
+  // Prefer column-semantic search phrases cleanly when available
+  const preferredPhrase = Array.isArray(params.searchTerms) && params.searchTerms.length > 0
+    ? params.searchTerms[0].trim()
+    : tokens.slice(0, 4).join(' ');
+
+  const queryParts = [
+    preferredPhrase,
+    params.taskType && params.taskType !== 'none' && params.taskType !== 'exploratory' && params.taskType !== 'descriptive_only'
+      ? params.taskType
+      : '',
+  ].filter(Boolean);
+
+  const query = queryParts.join(' ').trim() || tokens.slice(0, 4).join(' ') || 'predictive modeling tabular data';
+  return {
+    query,
+    coreDomainTokens: tokens,
+  };
 }
 
 async function fetchOpenAlexWorks(query: string, timeoutMs = 4200): Promise<VerifiedLiteraturePaper[]> {
@@ -294,20 +323,33 @@ export async function retrieveVerifiedLiterature(params: {
   datasetName: string;
   targetVariable?: string | null;
   taskType?: string | null;
+  searchTerms?: string[];
+  columnNames?: string[];
   algorithmsUsed: string[];
   analysesUsed: string[];
   isImbalancedClassification: boolean;
 }): Promise<LiteratureRetrievalResult> {
-  const queryUsed = buildDomainQuery(params);
+  const { query: queryUsed, coreDomainTokens } = buildDomainQuery(params);
 
   const [oaPapers, crPapers] = await Promise.all([
     fetchOpenAlexWorks(queryUsed),
     fetchCrossRefWorks(queryUsed),
   ]);
 
+  const domainRelevantScore = (paper: VerifiedLiteraturePaper) => {
+    const hay = `${paper.title} ${paper.journal}`.toLowerCase();
+    return coreDomainTokens.filter((t) => hay.includes(t)).length;
+  };
+
   const seenDoi = new Set<string>();
+  const scoredCandidates = [...oaPapers, ...crPapers]
+    .map((p) => ({ paper: p, score: domainRelevantScore(p) }))
+    // Require at least 1 domain token overlap when domain tokens exist so totally off-topic papers never leak in
+    .filter((item) => coreDomainTokens.length === 0 || item.score >= 1)
+    .sort((a, b) => b.score - a.score || (b.paper.citedByCount ?? 0) - (a.paper.citedByCount ?? 0));
+
   const externalPapers: VerifiedLiteraturePaper[] = [];
-  for (const p of [...oaPapers, ...crPapers]) {
+  for (const { paper: p } of scoredCandidates) {
     const k = String(p.doi || '').toLowerCase();
     if (!k || seenDoi.has(k)) continue;
     seenDoi.add(k);
